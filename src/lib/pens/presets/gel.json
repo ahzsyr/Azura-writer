@@ -1,0 +1,10 @@
+{
+  "id": "gel",
+  "label": "Gel Pen",
+  "nib": { "type": "gel", "angleDeg": 0, "minWidthPt": 0.35, "maxWidthPt": 0.7 },
+  "material": { "id": "gelInk", "color": "#0b1f4a", "opacity": 0.98, "grain": 0.02, "gloss": 0.55, "bleed": 0.05, "softEdge": 0.05 },
+  "effects": [
+    { "type": "gloss", "amount": 0.55 },
+    { "type": "pressure", "amount": 0.4 }
+  ]
+}

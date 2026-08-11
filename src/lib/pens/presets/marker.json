@@ -1,0 +1,11 @@
+{
+  "id": "marker",
+  "label": "Marker",
+  "nib": { "type": "marker", "angleDeg": 0, "minWidthPt": 1.2, "maxWidthPt": 2.4 },
+  "material": { "id": "markerInk", "color": "#111827", "opacity": 0.88, "grain": 0.1, "gloss": 0.08, "bleed": 0.45, "softEdge": 0.4 },
+  "effects": [
+    { "type": "bleed", "amount": 0.5 },
+    { "type": "softEdge", "amount": 0.45 },
+    { "type": "pressure", "amount": 0.35 }
+  ]
+}

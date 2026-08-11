@@ -1,0 +1,10 @@
+{
+  "id": "lined",
+  "label": "Lined notebook",
+  "baseColor": "#f7f4ea",
+  "pattern": "lined",
+  "patternColor": "#b8c4d6",
+  "patternSpacingPt": 28,
+  "noise": 0.06,
+  "shadow": 0.1
+}

@@ -1,0 +1,56 @@
+import type { CacheHub } from '@/lib/cache'
+import type { WriterDocument } from '@/lib/document'
+import type { DiagnosticsSink } from '@/lib/diagnostics/DiagnosticsService'
+import type { RngFactory } from '@/lib/random/RNG'
+import type { FontRegistry } from '@/lib/fonts/FontLoader'
+
+export type RendererCapabilities = {
+  supportsFilters: boolean
+  supportsGradients: boolean
+  supportsBlur: boolean
+  supportsVectorPDF: boolean
+  supportsGPU: boolean
+}
+
+export type RenderSettings = {
+  showDiagnostics: boolean
+  quality: 'draft' | 'high'
+}
+
+export type RenderContext = {
+  document: WriterDocument
+  fonts: FontRegistry
+  rng: RngFactory
+  cache: CacheHub
+  dpi: number
+  pageUnit: 'pt'
+  rendererCapabilities: RendererCapabilities
+  settings: RenderSettings
+  diagnostics: DiagnosticsSink
+  /**
+   * Motion-derived per-block pressure scale (average of per-glyph pressure
+   * variation). 1.0 = neutral. Values >1 indicate heavier strokes; <1 lighter.
+   * Used by ink effects (bleed, grain, pooling, dryInk, inkSkip) to modulate
+   * their effective amount with handwriting pressure realism.
+   */
+  pressureScale?: number
+  /**
+   * Per-glyph time context for time-aware effects.
+   * - `glyphIndex`: 0-based index of the current glyph being processed.
+   * - `glyphTotal`: total glyph count in this block.
+   * - `strokeProgress`: 0..1 — how far through the block's writing sequence we are.
+   * Writing effects use this to vary pressure, bleed, and accumulation over time.
+   */
+  timeContext?: {
+    glyphIndex: number
+    glyphTotal: number
+    strokeProgress: number
+  }
+}
+
+export type RenderOutput = {
+  kind: 'svg'
+  markup: string
+  widthPt: number
+  heightPt: number
+}

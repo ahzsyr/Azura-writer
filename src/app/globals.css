@@ -1,0 +1,255 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="parchment"] {
+  --background: #f3efe6;
+  --foreground: #1c1917;
+  --chrome: #f7f3ea;
+  --chrome-deep: #f0ebe1;
+  --canvas-desk: #ebe6dc;
+  --panel-card: #ffffff;
+  --panel-muted: #faf7f0;
+  --border: rgba(168, 162, 158, 0.7);
+  --border-strong: #d6d3d1;
+  --muted: #78716c;
+  --muted-fg: #57534e;
+  --accent: #292524;
+  --accent-fg: #fafaf9;
+  --select: #44403c;
+  --desk-gradient: radial-gradient(ellipse at center, #5c5650 0%, #3f3a36 55%, #2a2623 100%);
+  --font-sans: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  color-scheme: light;
+}
+
+[data-theme="ink"] {
+  --background: #1a1c1e;
+  --foreground: #e8e4dc;
+  --chrome: #242628;
+  --chrome-deep: #1e2022;
+  --canvas-desk: #141618;
+  --panel-card: #2c2f32;
+  --panel-muted: #26292c;
+  --border: rgba(100, 100, 100, 0.45);
+  --border-strong: #3f4448;
+  --muted: #a8a29e;
+  --muted-fg: #d6d3d1;
+  --accent: #d6d3d1;
+  --accent-fg: #1c1917;
+  --select: #a8a29e;
+  --desk-gradient: radial-gradient(ellipse at center, #3a3e42 0%, #222628 55%, #121416 100%);
+  color-scheme: dark;
+}
+
+[data-theme="slate"] {
+  --background: #e8eaed;
+  --foreground: #1e293b;
+  --chrome: #f1f3f5;
+  --chrome-deep: #e2e6ea;
+  --canvas-desk: #dde1e6;
+  --panel-card: #ffffff;
+  --panel-muted: #f4f6f8;
+  --border: rgba(148, 163, 184, 0.55);
+  --border-strong: #cbd5e1;
+  --muted: #64748b;
+  --muted-fg: #475569;
+  --accent: #334155;
+  --accent-fg: #f8fafc;
+  --select: #475569;
+  --desk-gradient: radial-gradient(ellipse at center, #64748b 0%, #475569 55%, #334155 100%);
+  color-scheme: light;
+}
+
+[data-theme="olive"] {
+  --background: #e8ebe3;
+  --foreground: #1f2a1c;
+  --chrome: #f0f2ea;
+  --chrome-deep: #e2e6da;
+  --canvas-desk: #dfe4d6;
+  --panel-card: #fafbf7;
+  --panel-muted: #eef1e8;
+  --border: rgba(120, 130, 100, 0.45);
+  --border-strong: #c5cdb8;
+  --muted: #6b7460;
+  --muted-fg: #4a5340;
+  --accent: #3d4a36;
+  --accent-fg: #f4f6f0;
+  --select: #4a5340;
+  --desk-gradient: radial-gradient(ellipse at center, #6b7460 0%, #4a5340 55%, #2f3828 100%);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Opacity / wipe driven by writingReveal.applyReveal (inline styles). */
+.ink-glyph {
+  transition: opacity 40ms linear, clip-path 40ms linear;
+}
+
+/* Shell surface helpers — theme-aware */
+.ui-app {
+  background: var(--background);
+  color: var(--foreground);
+}
+.ui-chrome {
+  background: var(--chrome);
+  color: var(--foreground);
+}
+.ui-chrome-deep {
+  background: var(--chrome-deep);
+  color: var(--foreground);
+}
+.ui-canvas-desk {
+  background: var(--canvas-desk);
+}
+.ui-panel-card {
+  background: var(--panel-card);
+  color: var(--foreground);
+}
+.ui-panel-muted {
+  background: var(--panel-muted);
+  color: var(--foreground);
+}
+.ui-border {
+  border-color: var(--border);
+}
+.ui-border-strong {
+  border-color: var(--border-strong);
+}
+.ui-muted {
+  color: var(--muted);
+}
+.ui-muted-fg {
+  color: var(--muted-fg);
+}
+.ui-accent {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.ui-desk-well {
+  background: var(--desk-gradient);
+  background-attachment: local;
+}
+
+/* Accessibility: kill all animations and transitions for users who prefer it. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  /* Keep .ink-glyph visible — no opacity/clip-path surprises */
+  .ink-glyph {
+    transition: none !important;
+  }
+  /* Skeleton shimmer is decorative — disable */
+  .animate-pulse {
+    animation: none !important;
+  }
+}
+
+/* Screen reader only utility */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+/* ─── Design tokens ──────────────────────────────────────────────────────── */
+:root {
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --shadow-sm: 0 1px 3px 0 rgba(0,0,0,.08), 0 1px 2px -1px rgba(0,0,0,.06);
+  --shadow-md: 0 4px 6px -1px rgba(0,0,0,.1), 0 2px 4px -2px rgba(0,0,0,.07);
+  --shadow-lg: 0 10px 15px -3px rgba(0,0,0,.1), 0 4px 6px -4px rgba(0,0,0,.07);
+  --shadow-xl: 0 20px 25px -5px rgba(0,0,0,.1), 0 8px 10px -6px rgba(0,0,0,.07);
+  --transition-fast: 80ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-base: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-slow: 250ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ─── Micro-interactions ─────────────────────────────────────────────────── */
+
+/* Block selection pulse: used by the overlay when a block becomes selected */
+@keyframes selection-pulse {
+  0%   { box-shadow: 0 0 0 0px rgba(68,64,60,0.25); }
+  70%  { box-shadow: 0 0 0 5px rgba(68,64,60,0); }
+  100% { box-shadow: 0 0 0 0px rgba(68,64,60,0); }
+}
+.selection-pulse {
+  animation: selection-pulse 400ms ease-out;
+}
+
+/* Drop indicator for drag-to-reorder in LayersPanel */
+.layer-drop-indicator {
+  height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+  transition: opacity var(--transition-fast);
+}
+
+/* Save status animation */
+@keyframes save-dot {
+  0%, 80%, 100% { opacity: 0.4; transform: scale(0.8); }
+  40%           { opacity: 1;   transform: scale(1); }
+}
+.save-dot-1 { animation: save-dot 1.2s 0ms    infinite; }
+.save-dot-2 { animation: save-dot 1.2s 200ms  infinite; }
+.save-dot-3 { animation: save-dot 1.2s 400ms  infinite; }
+
+/* Loading skeleton — used for HarfBuzz/font loading states */
+@keyframes shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position:  200% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--panel-muted) 25%, var(--chrome) 50%, var(--panel-muted) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+  border-radius: var(--radius-md);
+}
+
+/* Focus ring consistent across all interactive elements */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Smooth panel transitions for opening/closing drawers */
+.panel-slide-in {
+  animation: panel-slide 200ms ease-out both;
+}
+@keyframes panel-slide {
+  from { transform: translateX(-100%); opacity: 0; }
+  to   { transform: translateX(0);     opacity: 1; }
+}
+.panel-slide-in-right {
+  animation: panel-slide-right 200ms ease-out both;
+}
+@keyframes panel-slide-right {
+  from { transform: translateX(100%); opacity: 0; }
+  to   { transform: translateX(0);    opacity: 1; }
+}
+

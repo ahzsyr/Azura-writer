@@ -1,0 +1,10 @@
+{
+  "id": "yellow",
+  "label": "Yellow notebook",
+  "baseColor": "#f6e7a1",
+  "pattern": "lined",
+  "patternColor": "#d4b86a",
+  "patternSpacingPt": 28,
+  "noise": 0.08,
+  "shadow": 0.12
+}

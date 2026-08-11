@@ -1,0 +1,10 @@
+{
+  "id": "ballpointBlack",
+  "label": "Black Ballpoint",
+  "nib": { "type": "ballpoint", "angleDeg": 0, "minWidthPt": 0.3, "maxWidthPt": 0.55 },
+  "material": { "id": "blackInk", "color": "#111111", "opacity": 0.95, "grain": 0.05, "gloss": 0.1, "bleed": 0.1, "softEdge": 0.08 },
+  "effects": [
+    { "type": "pressure", "amount": 0.5 },
+    { "type": "jitter", "amount": 0.06 }
+  ]
+}

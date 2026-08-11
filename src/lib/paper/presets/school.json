@@ -1,0 +1,10 @@
+{
+  "id": "school",
+  "label": "School notebook",
+  "baseColor": "#ffffff",
+  "pattern": "lined",
+  "patternColor": "#93c5fd",
+  "patternSpacingPt": 26,
+  "noise": 0.02,
+  "shadow": 0.06
+}

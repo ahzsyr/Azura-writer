@@ -1,0 +1,11 @@
+# Hostinger / Apache: correct MIME so mobile Safari can load HarfBuzz WASM.
+<IfModule mod_mime.c>
+  AddType application/wasm .wasm
+  AddType text/javascript .mjs .js
+</IfModule>
+
+<IfModule mod_headers.c>
+  <FilesMatch "\.(wasm|mjs|js)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+</IfModule>

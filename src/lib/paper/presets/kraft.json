@@ -1,0 +1,10 @@
+{
+  "id": "kraft",
+  "label": "Kraft paper",
+  "baseColor": "#c4a574",
+  "pattern": "none",
+  "patternColor": "#a8844f",
+  "patternSpacingPt": 28,
+  "noise": 0.28,
+  "shadow": 0.2
+}

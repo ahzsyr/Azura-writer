@@ -1,0 +1,36 @@
+# Hostinger / Apache — keep HTML fresh so redeploys don't serve stale shells
+# that point at missing /_next/static chunk hashes.
+
+<IfModule mod_headers.c>
+  # Default: do not CDN-cache app documents.
+  Header set Cache-Control "private, no-cache, no-store, must-revalidate, max-age=0"
+  Header set Pragma "no-cache"
+  Header set Expires "0"
+  Header set CDN-Cache-Control "no-store"
+  Header set Surrogate-Control "no-store"
+
+  # Hashed Next assets may be cached forever.
+  <If "%{REQUEST_URI} =~ m#^/_next/static/#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+    Header unset CDN-Cache-Control
+    Header unset Surrogate-Control
+  </If>
+
+  # Brand icons — short cache (also cache-busted via ?v= in HTML).
+  <FilesMatch "^(favicon|icon)\.(svg|ico|png)$">
+    Header set Cache-Control "public, max-age=3600, must-revalidate"
+  </FilesMatch>
+
+  # Fonts / wasm — long cache OK.
+  <If "%{REQUEST_URI} =~ m#^/(fonts|vendor|papers)/#">
+    Header set Cache-Control "public, max-age=604800, stale-while-revalidate=86400"
+    Header unset CDN-Cache-Control
+    Header unset Surrogate-Control
+  </If>
+</IfModule>
+
+# FFmpeg module worker must receive real JS (not SPA HTML fallback).
+<IfModule mod_mime.c>
+  AddType application/javascript .js
+  AddType application/wasm .wasm
+</IfModule>

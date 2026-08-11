@@ -1,0 +1,374 @@
+'use client'
+
+import { useRef, useState } from 'react'
+import { useEditorStore } from '@/hooks/useEditorStore'
+import { Button } from '@/components/ui/button'
+import {
+  Undo2,
+  Redo2,
+  Grid3X3,
+  Download,
+  FilePlus,
+  FolderOpen,
+  Save,
+  Play,
+  Square,
+  ChevronDown,
+} from 'lucide-react'
+import {
+  parseWriterFile,
+  serializeWriterFile,
+  toWriterFile,
+} from '@/lib/document'
+import { autosaveDocument, listRecentProjects, loadAutosavedDocument } from '@/lib/persistence'
+import { createRenderContext } from '@/lib/worker/RenderBridge'
+import { buildDocumentScene } from '@/lib/rendering/RenderingEngine'
+import { downloadBlob, exportScene, type ExportFormat } from '@/lib/export'
+import { ThemeSelector } from '@/components/shell/ThemeSelector'
+
+interface MenuDropProps {
+  label: string
+  children: React.ReactNode
+  open: boolean
+  onToggle: () => void
+  onClose: () => void
+}
+
+function MenuDrop({ label, children, open, onToggle, onClose }: MenuDropProps) {
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        className={`flex items-center gap-0.5 rounded px-2 py-1 text-xs transition-colors ${
+          open ? 'bg-[var(--panel-muted)]' : 'hover:bg-[var(--panel-muted)]'
+        }`}
+        onClick={onToggle}
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        {label}
+        <ChevronDown className="h-2.5 w-2.5 ui-muted" />
+      </button>
+      {open && (
+        <>
+          <button
+            type="button"
+            className="fixed inset-0 z-40"
+            aria-label="Close menu"
+            onClick={onClose}
+            tabIndex={-1}
+          />
+          <div className="absolute left-0 top-full z-50 mt-0.5 min-w-[160px] rounded-lg border ui-border ui-panel-card py-1 shadow-xl">
+            {children}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function MenuItem({
+  label,
+  shortcut,
+  onClick,
+}: {
+  label: string
+  shortcut?: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className="flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left text-sm hover:bg-[var(--panel-muted)]"
+      onClick={onClick}
+    >
+      <span>{label}</span>
+      {shortcut && <span className="shrink-0 text-[10px] ui-muted">{shortcut}</span>}
+    </button>
+  )
+}
+
+function Separator() {
+  return <div className="my-1 border-t ui-border" />
+}
+
+type ActiveMenu = 'none' | 'file' | 'edit' | 'view' | 'export'
+
+export function MenuBar() {
+  const doc = useEditorStore((s) => s.document)
+  const undo = useEditorStore((s) => s.undo)
+  const redo = useEditorStore((s) => s.redo)
+  const zoom = useEditorStore((s) => s.zoom)
+  const setZoom = useEditorStore((s) => s.setZoom)
+  const showGrid = useEditorStore((s) => s.showGrid)
+  const setShowGrid = useEditorStore((s) => s.setShowGrid)
+  const showRulers = useEditorStore((s) => s.showRulers)
+  const setShowRulers = useEditorStore((s) => s.setShowRulers)
+  const newDocument = useEditorStore((s) => s.newDocument)
+  const setShowTemplatePicker = useEditorStore((s) => s.setShowTemplatePicker)
+  const replaceDocument = useEditorStore((s) => s.replaceDocument)
+  const setDocName = useEditorStore((s) => s.setDocName)
+  const animation = useEditorStore((s) => s.animation)
+  const setAnimation = useEditorStore((s) => s.setAnimation)
+  const saveStatus = useEditorStore((s) => s.saveStatus)
+  const setSaveStatus = useEditorStore((s) => s.setSaveStatus)
+  const setCanvasFullscreen = useEditorStore((s) => s.setCanvasFullscreen)
+  const canvasFullscreen = useEditorStore((s) => s.canvasFullscreen)
+
+  const openRef = useRef<HTMLInputElement>(null)
+  const [activeMenu, setActiveMenu] = useState<ActiveMenu>('none')
+  const [format, setFormat] = useState<ExportFormat>('png')
+  const [dpi, setDpi] = useState(300)
+  const [busy, setBusy] = useState(false)
+  const [recent, setRecent] = useState<Array<{ id: string; title: string; modifiedAt: string }>>([])
+
+  function toggle(menu: ActiveMenu) {
+    setActiveMenu((v) => (v === menu ? 'none' : menu))
+  }
+  function close() {
+    setActiveMenu('none')
+  }
+
+  function onSave() {
+    const file = toWriterFile(doc)
+    const blob = new Blob([serializeWriterFile(file)], { type: 'application/json' })
+    downloadBlob(blob, doc.docName.endsWith('.wrdoc') ? doc.docName : `${doc.docName}.wrdoc`)
+    const result = autosaveDocument(doc)
+    if (result.ok) setSaveStatus('saved', Date.now())
+    else setSaveStatus('unsaved')
+    close()
+  }
+
+  function onSaveAs() {
+    const name = window.prompt('Save as', doc.docName.replace(/\.wrdoc$/i, '') || 'Untitled')
+    if (!name) return
+    const withName = { ...doc, docName: name.endsWith('.wrdoc') ? name : `${name}.wrdoc` }
+    setDocName(withName.docName)
+    const file = toWriterFile(withName)
+    const blob = new Blob([serializeWriterFile(file)], { type: 'application/json' })
+    downloadBlob(blob, withName.docName)
+    autosaveDocument(withName)
+    setSaveStatus('saved', Date.now())
+    close()
+  }
+
+  function openRecent() {
+    setRecent(listRecentProjects())
+    toggle('file')
+  }
+
+  async function onExport() {
+    setBusy(true)
+    try {
+      const ctx = createRenderContext(doc)
+      const scene = await buildDocumentScene(ctx)
+      const blob = await exportScene(ctx, scene, { format, dpi })
+      const ext = format === 'jpg' ? 'jpg' : format
+      downloadBlob(blob, `handwriting.${ext}`)
+      close()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function toggleWrite() {
+    if (animation.playing) {
+      setAnimation({ playing: false, progress: 1 })
+    } else {
+      setAnimation({ playing: true, progress: 0 })
+    }
+  }
+
+  const saveLabel =
+    saveStatus === 'saved' ? 'Saved' : saveStatus === 'saving' ? 'Saving…' : 'Unsaved'
+
+  return (
+    <header className="flex shrink-0 items-center gap-0.5 border-b ui-border ui-chrome px-2 py-1">
+      {/* Brand */}
+      <div className="flex shrink-0 items-center gap-1.5 pr-2">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={`/favicon.svg?v=${process.env.NEXT_PUBLIC_APP_VERSION ?? '0'}`}
+          alt=""
+          width={18}
+          height={18}
+          className="h-[18px] w-[18px] rounded-[4px] shadow-sm"
+          draggable={false}
+        />
+        <span className="font-[family-name:var(--font-display)] text-sm leading-none">
+          <span className="font-semibold tracking-[0.04em]">AZURA</span>
+          <span className="ml-1 font-normal ui-muted-fg text-xs">Writer</span>
+        </span>
+      </div>
+
+      {/* Separator */}
+      <div className="h-4 w-px bg-[var(--border-strong)] mr-1" />
+
+      {/* File menu */}
+      <MenuDrop label="File" open={activeMenu === 'file'} onToggle={() => toggle('file')} onClose={close}>
+        <MenuItem label="New" shortcut="⌘N" onClick={() => { setShowTemplatePicker(true); close() }} />
+        <MenuItem label="Open…" shortcut="⌘O" onClick={() => { openRef.current?.click(); close() }} />
+        <Separator />
+        <MenuItem label="Save" shortcut="⌘S" onClick={onSave} />
+        <MenuItem label="Save As…" shortcut="⌘⇧S" onClick={onSaveAs} />
+        <Separator />
+        {recent.length === 0 && (
+          <button
+            type="button"
+            className="w-full px-3 py-1.5 text-left text-sm ui-muted"
+            onClick={() => setRecent(listRecentProjects())}
+          >
+            Open Recent
+          </button>
+        )}
+        {recent.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            className="block w-full px-3 py-1.5 text-left text-sm hover:bg-[var(--panel-muted)]"
+            onClick={() => {
+              const loaded = loadAutosavedDocument(r.id)
+              if (loaded) replaceDocument(loaded)
+              close()
+            }}
+          >
+            <div className="truncate">{r.title}</div>
+            <div className="text-[10px] ui-muted">{new Date(r.modifiedAt).toLocaleDateString()}</div>
+          </button>
+        ))}
+      </MenuDrop>
+
+      {/* Edit menu */}
+      <MenuDrop label="Edit" open={activeMenu === 'edit'} onToggle={() => toggle('edit')} onClose={close}>
+        <MenuItem label="Undo" shortcut="⌘Z" onClick={() => { undo(); close() }} />
+        <MenuItem label="Redo" shortcut="⌘⇧Z" onClick={() => { redo(); close() }} />
+      </MenuDrop>
+
+      {/* View menu */}
+      <MenuDrop label="View" open={activeMenu === 'view'} onToggle={() => toggle('view')} onClose={close}>
+        <MenuItem label={showGrid ? 'Hide Grid' : 'Show Grid'} shortcut="⌘'" onClick={() => { setShowGrid(!showGrid); close() }} />
+        <MenuItem label={showRulers ? 'Hide Rulers' : 'Show Rulers'} onClick={() => { setShowRulers(!showRulers); close() }} />
+        <Separator />
+        <MenuItem label={`Zoom: ${Math.round(zoom * 100)}%`} onClick={() => { setZoom(1); close() }} />
+        <MenuItem label={canvasFullscreen ? 'Exit Fullscreen' : 'Fullscreen'} shortcut="F" onClick={() => { setCanvasFullscreen(!canvasFullscreen); close() }} />
+      </MenuDrop>
+
+      {/* Export menu */}
+      <MenuDrop label="Export" open={activeMenu === 'export'} onToggle={() => toggle('export')} onClose={close}>
+        <div className="px-3 py-2 space-y-2">
+          <div>
+            <label className="block text-[10px] ui-muted mb-1">Format</label>
+            <select
+              className="w-full rounded border ui-border bg-[var(--panel-card)] px-2 py-1 text-xs"
+              value={format}
+              onChange={(e) => setFormat(e.target.value as ExportFormat)}
+            >
+              <option value="svg">SVG</option>
+              <option value="pdf">PDF</option>
+              <option value="png">PNG</option>
+              <option value="jpg">JPG</option>
+            </select>
+          </div>
+          {(format === 'png' || format === 'jpg') && (
+            <div>
+              <label className="block text-[10px] ui-muted mb-1">Resolution</label>
+              <select
+                className="w-full rounded border ui-border bg-[var(--panel-card)] px-2 py-1 text-xs"
+                value={dpi}
+                onChange={(e) => setDpi(Number(e.target.value))}
+              >
+                <option value={150}>150 DPI</option>
+                <option value={300}>300 DPI</option>
+                <option value={600}>600 DPI</option>
+              </select>
+            </div>
+          )}
+          <Button type="button" size="sm" className="w-full" disabled={busy} onClick={onExport}>
+            {busy ? 'Exporting…' : 'Export'}
+          </Button>
+        </div>
+      </MenuDrop>
+
+      {/* hidden file input */}
+      <input
+        ref={openRef}
+        type="file"
+        data-azura-file-open
+        accept=".wrdoc,application/json"
+        className="hidden"
+        onChange={async (e) => {
+          const file = e.target.files?.[0]
+          if (!file) return
+          try {
+            const text = await file.text()
+            const parsed = parseWriterFile(text)
+            replaceDocument({ ...parsed.document, docName: file.name })
+            autosaveDocument({ ...parsed.document, docName: file.name })
+          } catch (err) {
+            console.error(err)
+            window.alert('Could not open document. Check that it is a valid .wrdoc file.')
+          }
+          e.target.value = ''
+        }}
+      />
+
+      {/* Doc title */}
+      <div className="mx-1 h-4 w-px bg-[var(--border-strong)]" />
+      <input
+        value={doc.docName.replace(/\.wrdoc$/i, '')}
+        onChange={(e) => setDocName(e.target.value ? `${e.target.value}.wrdoc` : 'Untitled.wrdoc')}
+        className="max-w-[140px] truncate rounded border border-transparent bg-transparent px-1.5 py-0.5 text-xs ui-muted-fg hover:border-[var(--border-strong)] focus:border-[var(--border-strong)] focus:outline-none"
+        aria-label="Document name"
+      />
+      <span className="ml-1 text-[10px] ui-muted hidden sm:inline" aria-label="Save state">
+        {saveLabel}
+      </span>
+
+      {/* Right side: quick actions + theme */}
+      <div className="ml-auto flex items-center gap-0.5">
+        <div className="h-4 w-px bg-[var(--border-strong)] mx-1" />
+        <Button type="button" size="sm" variant="ghost" onClick={undo} aria-label="Undo" title="Undo (⌘Z)">
+          <Undo2 className="h-3.5 w-3.5" />
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={redo} aria-label="Redo" title="Redo (⌘⇧Z)">
+          <Redo2 className="h-3.5 w-3.5" />
+        </Button>
+        <div className="h-4 w-px bg-[var(--border-strong)] mx-1" />
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => setShowGrid(!showGrid)}
+          aria-label="Toggle grid"
+          title="Grid"
+          className={showGrid ? 'ui-accent' : ''}
+        >
+          <Grid3X3 className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={animation.playing ? 'secondary' : 'ghost'}
+          onClick={toggleWrite}
+          aria-label={animation.playing ? 'Stop writing' : 'Play writing'}
+          title="Write animation"
+        >
+          {animation.playing ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+          <span className="hidden sm:inline text-xs">Write</span>
+        </Button>
+        <div className="h-4 w-px bg-[var(--border-strong)] mx-1" />
+        <ThemeSelector />
+        <Button
+          type="button"
+          size="sm"
+          variant="default"
+          onClick={() => toggle('export')}
+          className="gap-1"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Export</span>
+        </Button>
+      </div>
+    </header>
+  )
+}

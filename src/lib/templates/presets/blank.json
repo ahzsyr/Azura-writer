@@ -1,0 +1,51 @@
+{
+  "id": "blank",
+  "name": "Blank",
+  "description": "A single blank page — start from scratch.",
+  "category": "blank",
+  "thumbnailColor": "#f5f0e8",
+  "book": {
+    "title": "Untitled",
+    "pageSize": "A4",
+    "orientation": "portrait",
+    "fontId": "amiri",
+    "penId": "fountain",
+    "paperId": "blank"
+  },
+  "pages": [{ "id": "tpl-page-1", "name": "Page 1" }],
+  "blocks": [
+    {
+      "id": "tpl-block-1",
+      "type": "text",
+      "pageId": "tpl-page-1",
+      "text": "مرحباً",
+      "blockTransform": { "xPt": 0, "yPt": 0, "scale": 1, "rotationDeg": -2 },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 18,
+        "penId": "fountain",
+        "penParamOverrides": {},
+        "inkColor": "#1a3a6b",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.6,
+        "penPressure": 0.75,
+        "textDirection": "rtl",
+        "alignment": "start",
+        "writingAngleDeg": -2,
+        "arabicMarks": { "enabled": false, "color": "#777777", "opacity": 0.6, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "natural", "enabled": true, "amount": 0.3, "baselineDrift": 0.2, "rotationVariation": 0.1, "scaleVariation": 0.05, "spacingVariation": 0.1, "pressureVariation": 0.2, "frequency": 1.5, "seed": 42 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 0
+    }
+  ],
+  "layout": {
+    "fontSize": 18,
+    "letterSpacing": 0,
+    "lineSpacing": 1.6,
+    "margins": { "top": 48, "right": 48, "bottom": 48, "left": 48 }
+  }
+}

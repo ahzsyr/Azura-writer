@@ -1,0 +1,11 @@
+{
+  "id": "ballpointBlue",
+  "label": "Blue Ballpoint",
+  "nib": { "type": "ballpoint", "angleDeg": 0, "minWidthPt": 0.3, "maxWidthPt": 0.55 },
+  "material": { "id": "blueInk", "color": "#1e4fd6", "opacity": 0.92, "grain": 0.08, "gloss": 0.15, "bleed": 0.2, "softEdge": 0.12 },
+  "effects": [
+    { "type": "pressure", "amount": 0.55 },
+    { "type": "bleed", "amount": 0.25 },
+    { "type": "jitter", "amount": 0.08 }
+  ]
+}

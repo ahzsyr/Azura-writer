@@ -1,0 +1,51 @@
+{
+  "id": "social-story",
+  "name": "Social Story",
+  "description": "Instagram Story (9:16) with a bold centered text block.",
+  "category": "social",
+  "thumbnailColor": "#1e1b4b",
+  "book": {
+    "title": "Story",
+    "pageSize": "InstagramStory",
+    "orientation": "portrait",
+    "fontId": "amiri",
+    "penId": "marker",
+    "paperId": "blank"
+  },
+  "pages": [{ "id": "tpl-page-1", "name": "Story" }],
+  "blocks": [
+    {
+      "id": "tpl-main",
+      "type": "text",
+      "pageId": "tpl-page-1",
+      "text": "Your story begins here.",
+      "blockTransform": { "xPt": 0, "yPt": 0, "scale": 1.4, "rotationDeg": -1 },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 32,
+        "penId": "marker",
+        "penParamOverrides": {},
+        "inkColor": "#ffffff",
+        "opacity": 1,
+        "letterSpacing": 1,
+        "lineSpacing": 1.6,
+        "penPressure": 0.9,
+        "textDirection": "ltr",
+        "alignment": "center",
+        "writingAngleDeg": -1,
+        "arabicMarks": { "enabled": false, "color": "#cccccc", "opacity": 0.6, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "expressive", "enabled": true, "amount": 0.4, "baselineDrift": 0.3, "rotationVariation": 0.15, "scaleVariation": 0.08, "spacingVariation": 0.15, "pressureVariation": 0.3, "frequency": 1.8, "seed": 61 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 0
+    }
+  ],
+  "layout": {
+    "fontSize": 32,
+    "letterSpacing": 1,
+    "lineSpacing": 1.6,
+    "margins": { "top": 120, "right": 80, "bottom": 120, "left": 80 }
+  }
+}

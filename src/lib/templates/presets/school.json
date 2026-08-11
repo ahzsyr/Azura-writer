@@ -1,0 +1,109 @@
+{
+  "id": "school",
+  "name": "School Notebook",
+  "description": "Lined notebook paper with Arabic student handwriting — blue ballpoint, natural motion.",
+  "category": "journal",
+  "thumbnailColor": "#e8f0fe",
+  "book": {
+    "title": "School Notebook",
+    "pageSize": "A4",
+    "orientation": "portrait",
+    "fontId": "noto-naskh",
+    "penId": "ballpointBlue",
+    "paperId": "school"
+  },
+  "pages": [{ "id": "tpl-page-1", "name": "Page 1" }],
+  "blocks": [
+    {
+      "id": "tpl-writer",
+      "type": "writer",
+      "pageId": "tpl-page-1",
+      "text": "Written by: Student",
+      "writerLabel": "الطالب",
+      "writer": "Student",
+      "blockTransform": { "xPt": 0, "yPt": -44, "scale": 0.85, "rotationDeg": 0 },
+      "style": {
+        "fontId": "noto-naskh",
+        "fontSize": 14,
+        "penId": "ballpointBlue",
+        "penParamOverrides": {},
+        "inkColor": "#1a3a9c",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.5,
+        "penPressure": 0.65,
+        "textDirection": "rtl",
+        "alignment": "start",
+        "writingAngleDeg": -1,
+        "arabicMarks": { "enabled": false, "color": "#b23a48", "opacity": 0.8, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "neat", "enabled": true, "amount": 0.18, "baselineDrift": 0.05, "rotationVariation": 0.04, "scaleVariation": 0.02, "spacingVariation": 0.05, "pressureVariation": 0.12, "frequency": 1.0, "seed": 21 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 5
+    },
+    {
+      "id": "tpl-date",
+      "type": "date",
+      "pageId": "tpl-page-1",
+      "date": "2026-01-01",
+      "format": "Arabic",
+      "dateSource": "today",
+      "blockTransform": { "xPt": 0, "yPt": -24, "scale": 0.85, "rotationDeg": 0 },
+      "style": {
+        "fontId": "noto-naskh",
+        "fontSize": 13,
+        "penId": "ballpointBlue",
+        "penParamOverrides": {},
+        "inkColor": "#1e40af",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.5,
+        "penPressure": 0.6,
+        "textDirection": "rtl",
+        "alignment": "start",
+        "writingAngleDeg": -1,
+        "arabicMarks": { "enabled": false, "color": "#b23a48", "opacity": 0.8, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "neat", "enabled": true, "amount": 0.15, "baselineDrift": 0.05, "rotationVariation": 0.04, "scaleVariation": 0.02, "spacingVariation": 0.04, "pressureVariation": 0.1, "frequency": 1.0, "seed": 13 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 4
+    },
+    {
+      "id": "tpl-body",
+      "type": "text",
+      "pageId": "tpl-page-1",
+      "text": "بسم الله الرحمن الرحيم\n\nاكتب نصّك هنا. يمكنك تعديل هذا المحتوى واستبداله بما تشاء من كلمات وجمل.",
+      "blockTransform": { "xPt": 0, "yPt": 0, "scale": 1, "rotationDeg": -1 },
+      "style": {
+        "fontId": "noto-naskh",
+        "fontSize": 18,
+        "penId": "ballpointBlue",
+        "penParamOverrides": {},
+        "inkColor": "#1e3a8a",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.8,
+        "penPressure": 0.65,
+        "textDirection": "rtl",
+        "alignment": "start",
+        "writingAngleDeg": -1,
+        "arabicMarks": { "enabled": false, "color": "#b23a48", "opacity": 0.8, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "natural", "enabled": true, "amount": 0.35, "baselineDrift": 0.18, "rotationVariation": 0.1, "scaleVariation": 0.06, "spacingVariation": 0.1, "pressureVariation": 0.22, "frequency": 1.2, "seed": 77 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 0
+    }
+  ],
+  "layout": {
+    "fontSize": 18,
+    "letterSpacing": 0,
+    "lineSpacing": 1.8,
+    "margins": { "top": 64, "right": 60, "bottom": 64, "left": 60 }
+  }
+}

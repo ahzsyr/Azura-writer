@@ -1,0 +1,12 @@
+{
+  "id": "brush",
+  "label": "Brush Pen",
+  "nib": { "type": "brush", "angleDeg": 20, "minWidthPt": 0.3, "maxWidthPt": 2.2 },
+  "material": { "id": "brushInk", "color": "#1f2937", "opacity": 0.9, "grain": 0.2, "gloss": 0.12, "bleed": 0.3, "softEdge": 0.35 },
+  "effects": [
+    { "type": "pressure", "amount": 0.9 },
+    { "type": "jitter", "amount": 0.12 },
+    { "type": "softEdge", "amount": 0.35 },
+    { "type": "bleed", "amount": 0.25 }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "calligraphy",
+  "label": "Calligraphy Pen",
+  "nib": { "type": "calligraphy", "angleDeg": 35, "minWidthPt": 0.35, "maxWidthPt": 2.0 },
+  "material": { "id": "calligraphyInk", "color": "#0f172a", "opacity": 0.94, "grain": 0.08, "gloss": 0.18, "bleed": 0.22, "softEdge": 0.15 },
+  "effects": [
+    { "type": "pressure", "amount": 0.75 },
+    { "type": "feather", "amount": 0.2 },
+    { "type": "bleed", "amount": 0.15 }
+  ]
+}

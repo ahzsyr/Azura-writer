@@ -1,0 +1,12 @@
+{
+  "id": "fountain",
+  "label": "Fountain Pen",
+  "nib": { "type": "broad", "angleDeg": 45, "minWidthPt": 0.4, "maxWidthPt": 1.8 },
+  "material": { "id": "wetInk", "color": "#1a3a6b", "opacity": 0.92, "grain": 0.12, "gloss": 0.2, "bleed": 0.4, "softEdge": 0.25 },
+  "effects": [
+    { "type": "pressure", "amount": 0.85 },
+    { "type": "feather", "amount": 0.4 },
+    { "type": "pooling", "amount": 0.25 },
+    { "type": "bleed", "amount": 0.3 }
+  ]
+}

@@ -1,0 +1,31 @@
+# Dependencies & build output
+node_modules
+.next
+out
+azurawriter-hostinger.zip
+
+# Git & IDE
+.git
+.gitignore
+.DS_Store
+*.md
+!.env.example
+
+# Tests & tooling (not needed in image)
+tests
+coverage
+vitest.config.ts
+eslint.config.mjs
+tsconfig.tsbuildinfo
+
+# Local env / secrets
+.env
+.env.*
+!.env.example
+
+# Misc
+*.log
+npm-debug.log*
+.cursor
+.vscode
+agent-transcripts

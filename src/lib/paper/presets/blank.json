@@ -1,0 +1,10 @@
+{
+  "id": "blank",
+  "label": "Blank paper",
+  "baseColor": "#fbfbf8",
+  "pattern": "none",
+  "patternColor": "#d4d4d8",
+  "patternSpacingPt": 28,
+  "noise": 0.04,
+  "shadow": 0.08
+}

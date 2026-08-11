@@ -1,0 +1,12 @@
+{
+  "id": "pencil",
+  "label": "Pencil",
+  "nib": { "type": "pencil", "angleDeg": 0, "minWidthPt": 0.35, "maxWidthPt": 0.9 },
+  "material": { "id": "graphite", "color": "#2a2a2a", "opacity": 0.85, "grain": 0.65, "gloss": 0.05, "bleed": 0.05, "softEdge": 0.35 },
+  "effects": [
+    { "type": "pressure", "amount": 0.8 },
+    { "type": "jitter", "amount": 0.2 },
+    { "type": "grain", "amount": 0.6 },
+    { "type": "softEdge", "amount": 0.3 }
+  ]
+}

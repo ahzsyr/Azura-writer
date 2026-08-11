@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="AZURA Writer">
+  <rect width="32" height="32" rx="7" fill="#2a2623"/>
+  <rect x="1.25" y="1.25" width="29.5" height="29.5" rx="6" fill="none" stroke="#f3efe6" stroke-opacity="0.12"/>
+  <path
+    d="M16 6.2 L22.8 24.2 H19.95 L18.35 19.7 H13.65 L12.05 24.2 H9.2 L16 6.2 Z M14.45 17.2 H17.55 L16 12.55 Z"
+    fill="#f3efe6"
+  />
+  <path
+    d="M7.2 25.6 C10.8 23.8, 14.2 26.4, 17.6 24.9 C20.4 23.7, 23.2 24.6, 25.4 25.8"
+    fill="none"
+    stroke="#c4b8a5"
+    stroke-width="1.35"
+    stroke-linecap="round"
+  />
+</svg>

@@ -1,0 +1,107 @@
+{
+  "id": "personal-notes",
+  "name": "Personal Notes",
+  "description": "Clean notepad with Arabic handwritten title, date, and free-form body text.",
+  "category": "journal",
+  "thumbnailColor": "#f5f5f0",
+  "book": {
+    "title": "Personal Notes",
+    "pageSize": "A4",
+    "orientation": "portrait",
+    "fontId": "amiri",
+    "penId": "fountain",
+    "paperId": "blank"
+  },
+  "pages": [{ "id": "tpl-page-1", "name": "Page 1" }],
+  "blocks": [
+    {
+      "id": "tpl-date",
+      "type": "date",
+      "pageId": "tpl-page-1",
+      "date": "2026-01-01",
+      "format": "D MMMM YYYY",
+      "dateSource": "today",
+      "blockTransform": { "xPt": 0, "yPt": -48, "scale": 0.8, "rotationDeg": 1 },
+      "style": {
+        "fontId": "aref-ruqaa",
+        "fontSize": 14,
+        "penId": "fountain",
+        "penParamOverrides": {},
+        "inkColor": "#78716c",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.5,
+        "penPressure": 0.6,
+        "textDirection": "rtl",
+        "alignment": "start",
+        "writingAngleDeg": 1,
+        "arabicMarks": { "enabled": false, "color": "#b23a48", "opacity": 0.8, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "natural", "enabled": true, "amount": 0.25, "baselineDrift": 0.1, "rotationVariation": 0.08, "scaleVariation": 0.04, "spacingVariation": 0.08, "pressureVariation": 0.2, "frequency": 1.1, "seed": 88 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 4
+    },
+    {
+      "id": "tpl-title",
+      "type": "text",
+      "pageId": "tpl-page-1",
+      "text": "ملاحظات اليوم",
+      "blockTransform": { "xPt": 0, "yPt": -18, "scale": 1.2, "rotationDeg": -2 },
+      "style": {
+        "fontId": "aref-ruqaa",
+        "fontSize": 24,
+        "penId": "fountain",
+        "penParamOverrides": {},
+        "inkColor": "#292524",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.5,
+        "penPressure": 0.8,
+        "textDirection": "rtl",
+        "alignment": "start",
+        "writingAngleDeg": -2,
+        "arabicMarks": { "enabled": false, "color": "#b23a48", "opacity": 0.8, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "natural", "enabled": true, "amount": 0.38, "baselineDrift": 0.15, "rotationVariation": 0.12, "scaleVariation": 0.06, "spacingVariation": 0.1, "pressureVariation": 0.28, "frequency": 1.2, "seed": 101 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 3
+    },
+    {
+      "id": "tpl-body",
+      "type": "text",
+      "pageId": "tpl-page-1",
+      "text": "اكتب ملاحظاتك هنا. هذه المساحة لك تماماً لتسجيل أفكارك وخواطرك بخط جميل يشبه الكتابة اليدوية.",
+      "blockTransform": { "xPt": 0, "yPt": 24, "scale": 1, "rotationDeg": -1.5 },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 18,
+        "penId": "fountain",
+        "penParamOverrides": {},
+        "inkColor": "#1a3a6b",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.7,
+        "penPressure": 0.72,
+        "textDirection": "rtl",
+        "alignment": "start",
+        "writingAngleDeg": -1.5,
+        "arabicMarks": { "enabled": false, "color": "#b23a48", "opacity": 0.8, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "natural", "enabled": true, "amount": 0.4, "baselineDrift": 0.2, "rotationVariation": 0.12, "scaleVariation": 0.06, "spacingVariation": 0.1, "pressureVariation": 0.25, "frequency": 1.1, "seed": 42 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 0
+    }
+  ],
+  "layout": {
+    "fontSize": 18,
+    "letterSpacing": 0,
+    "lineSpacing": 1.7,
+    "margins": { "top": 64, "right": 56, "bottom": 64, "left": 56 }
+  }
+}

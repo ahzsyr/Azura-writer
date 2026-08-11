@@ -1,0 +1,10 @@
+{
+  "id": "exam",
+  "label": "Exam paper",
+  "baseColor": "#ffffff",
+  "pattern": "exam",
+  "patternColor": "#94a3b8",
+  "patternSpacingPt": 22,
+  "noise": 0.02,
+  "shadow": 0.05
+}

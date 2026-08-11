@@ -1,0 +1,81 @@
+{
+  "id": "journal",
+  "name": "Journal",
+  "description": "A4 lined journal page with a full-width text block.",
+  "category": "journal",
+  "thumbnailColor": "#fef9ec",
+  "book": {
+    "title": "Journal",
+    "pageSize": "A4",
+    "orientation": "portrait",
+    "fontId": "amiri",
+    "penId": "fountain",
+    "paperId": "lined"
+  },
+  "pages": [{ "id": "tpl-page-1", "name": "Entry 1" }],
+  "blocks": [
+    {
+      "id": "tpl-date",
+      "type": "date",
+      "pageId": "tpl-page-1",
+      "text": "",
+      "date": "2026-01-01",
+      "format": "DD MMMM YYYY",
+      "dateSource": "today",
+      "blockTransform": { "xPt": 0, "yPt": -30, "scale": 0.7, "rotationDeg": 0 },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 14,
+        "penId": "gel",
+        "penParamOverrides": {},
+        "inkColor": "#92400e",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.4,
+        "penPressure": 0.6,
+        "textDirection": "ltr",
+        "alignment": "start",
+        "writingAngleDeg": 0,
+        "arabicMarks": { "enabled": false, "color": "#777777", "opacity": 0.6, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "neat", "enabled": true, "amount": 0.15, "baselineDrift": 0.05, "rotationVariation": 0.05, "scaleVariation": 0.02, "spacingVariation": 0.05, "pressureVariation": 0.1, "frequency": 1.2, "seed": 99 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 1
+    },
+    {
+      "id": "tpl-entry",
+      "type": "text",
+      "pageId": "tpl-page-1",
+      "text": "Today I…",
+      "blockTransform": { "xPt": 0, "yPt": 0, "scale": 1, "rotationDeg": -1.5 },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 18,
+        "penId": "fountain",
+        "penParamOverrides": {},
+        "inkColor": "#1c1917",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.8,
+        "penPressure": 0.75,
+        "textDirection": "ltr",
+        "alignment": "start",
+        "writingAngleDeg": -1.5,
+        "arabicMarks": { "enabled": false, "color": "#777777", "opacity": 0.6, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "natural", "enabled": true, "amount": 0.35, "baselineDrift": 0.25, "rotationVariation": 0.12, "scaleVariation": 0.06, "spacingVariation": 0.12, "pressureVariation": 0.25, "frequency": 1.5, "seed": 73 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 0
+    }
+  ],
+  "layout": {
+    "fontSize": 18,
+    "letterSpacing": 0,
+    "lineSpacing": 1.8,
+    "margins": { "top": 60, "right": 54, "bottom": 60, "left": 54 }
+  }
+}

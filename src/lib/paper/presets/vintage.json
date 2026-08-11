@@ -1,0 +1,10 @@
+{
+  "id": "vintage",
+  "label": "Vintage paper",
+  "baseColor": "#e8d9b5",
+  "pattern": "none",
+  "patternColor": "#c4b089",
+  "patternSpacingPt": 28,
+  "noise": 0.22,
+  "shadow": 0.18
+}

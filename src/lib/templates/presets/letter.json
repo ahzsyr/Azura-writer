@@ -1,0 +1,109 @@
+{
+  "id": "letter",
+  "name": "Letter",
+  "description": "A4 letter with writer name, date header and body text.",
+  "category": "letter",
+  "thumbnailColor": "#eef3fa",
+  "book": {
+    "title": "Letter",
+    "pageSize": "A4",
+    "orientation": "portrait",
+    "fontId": "amiri",
+    "penId": "fountain",
+    "paperId": "lined"
+  },
+  "pages": [{ "id": "tpl-page-1", "name": "Page 1" }],
+  "blocks": [
+    {
+      "id": "tpl-writer",
+      "type": "writer",
+      "pageId": "tpl-page-1",
+      "text": "Written by: Writer",
+      "writerLabel": "Written by",
+      "blockTransform": { "xPt": 0, "yPt": -40, "scale": 0.8, "rotationDeg": 0 },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 14,
+        "penId": "gel",
+        "penParamOverrides": {},
+        "inkColor": "#374151",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.4,
+        "penPressure": 0.65,
+        "textDirection": "ltr",
+        "alignment": "end",
+        "writingAngleDeg": 0,
+        "arabicMarks": { "enabled": false, "color": "#777777", "opacity": 0.6, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "neat", "enabled": true, "amount": 0.15, "baselineDrift": 0.05, "rotationVariation": 0.05, "scaleVariation": 0.02, "spacingVariation": 0.05, "pressureVariation": 0.1, "frequency": 1.2, "seed": 11 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 1
+    },
+    {
+      "id": "tpl-date",
+      "type": "date",
+      "pageId": "tpl-page-1",
+      "text": "",
+      "date": "2026-01-01",
+      "format": "D MMMM YYYY",
+      "dateSource": "today",
+      "blockTransform": { "xPt": 0, "yPt": -20, "scale": 0.75, "rotationDeg": 0 },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 13,
+        "penId": "gel",
+        "penParamOverrides": {},
+        "inkColor": "#6b7280",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.4,
+        "penPressure": 0.6,
+        "textDirection": "ltr",
+        "alignment": "end",
+        "writingAngleDeg": 0,
+        "arabicMarks": { "enabled": false, "color": "#777777", "opacity": 0.6, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "neat", "enabled": true, "amount": 0.1, "baselineDrift": 0.05, "rotationVariation": 0.04, "scaleVariation": 0.02, "spacingVariation": 0.04, "pressureVariation": 0.1, "frequency": 1.2, "seed": 7 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 2
+    },
+    {
+      "id": "tpl-body",
+      "type": "text",
+      "pageId": "tpl-page-1",
+      "text": "Dear friend,\n\nI hope this letter finds you well…",
+      "blockTransform": { "xPt": 0, "yPt": 20, "scale": 1, "rotationDeg": -1 },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 17,
+        "penId": "fountain",
+        "penParamOverrides": {},
+        "inkColor": "#1a3a6b",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.7,
+        "penPressure": 0.75,
+        "textDirection": "ltr",
+        "alignment": "start",
+        "writingAngleDeg": -1,
+        "arabicMarks": { "enabled": false, "color": "#777777", "opacity": 0.6, "inheritEffects": true }
+      },
+      "writingMotion": { "preset": "natural", "enabled": true, "amount": 0.3, "baselineDrift": 0.2, "rotationVariation": 0.1, "scaleVariation": 0.05, "spacingVariation": 0.1, "pressureVariation": 0.2, "frequency": 1.5, "seed": 42 },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 0
+    }
+  ],
+  "layout": {
+    "fontSize": 17,
+    "letterSpacing": 0,
+    "lineSpacing": 1.7,
+    "margins": { "top": 72, "right": 72, "bottom": 72, "left": 72 }
+  }
+}

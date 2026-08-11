@@ -1,0 +1,10 @@
+{
+  "id": "grid",
+  "label": "Grid paper",
+  "baseColor": "#f8fafc",
+  "pattern": "grid",
+  "patternColor": "#cbd5e1",
+  "patternSpacingPt": 24,
+  "noise": 0.03,
+  "shadow": 0.08
+}

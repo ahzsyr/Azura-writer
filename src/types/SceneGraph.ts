@@ -32,6 +32,8 @@ export type GlyphGeometry = {
   cluster: number
   /** Semantic role after shaping (cluster Unicode). Used for ink bindings. */
   role?: GlyphRole
+  /** Layout line index within the block (0-based). Survives writing motion. */
+  lineIndex?: number
 }
 
 export type StrokeGeometry = {

@@ -13,6 +13,7 @@ import {
   createDateBlock,
   createDefaultDocument,
   createDefaultTextBlock,
+  createId,
   createSignatureBlock,
   createWriterBlock,
   defaultWriterName,
@@ -40,6 +41,7 @@ import {
   type WriterBlock,
   type WriterDocument,
 } from '@/lib/document'
+import type { InkEditorLayer } from '@/lib/rendering/RenderContext'
 import { color, opacity, pt, getPagePreset, type PageSizeName } from '@/lib/units'
 import {
   resolveGuidePrefs,
@@ -87,6 +89,12 @@ export type AnimationState = {
   pauseBetweenLines: boolean
   naturalPauses: boolean
   progress: number
+  /**
+   * Harakat reveal order.
+   * - afterLetters (default): write all base glyphs, then all diacritics
+   * - withCharacter: each diacritic follows its base letter
+   */
+  diacriticMode: 'afterLetters' | 'withCharacter'
   /** Fraction of baseDelayMs used for diacritic (harakat) glyphs. 0–1. Default 0.3. */
   diacriticDelay: number
   /** Extra pause after each completed letter unit (base + diacritics). 0 = off. Default 0. */
@@ -108,10 +116,18 @@ type EditorState = {
   past: HistoryEntry[]
   future: HistoryEntry[]
   svgMarkup: string
+  /** Paper-only SVG for layered editor preview. */
+  paperMarkup: string
+  /** Filter defs shared by per-block ink layer SVGs. */
+  svgDefsMarkup: string
+  /** Per-block ink layers (no group transform — HTML parent applies CSS). */
+  inkLayers: InkEditorLayer[]
   isRendering: boolean
   error: string | null
   selectedBlock: boolean
   selectedBlockIds: string[]
+  /** Block currently in content-edit mode (double-click). */
+  editingBlockId: string | null
   selectionTarget: SelectionTarget
   selectedEffectId: string | null
   inkBounds: { x: number; y: number; width: number; height: number }
@@ -134,6 +150,8 @@ type EditorState = {
   glyphCount: number
   syncSelectedStyle: boolean
   copiedStyle: CopiedBlockStyle | null
+  /** Clipboard for block copy/paste (Ctrl+C / Ctrl+V). */
+  copiedBlocks: WriterBlock[] | null
   canvasFocused: boolean
   saveStatus: SaveStatus
   lastSavedAt: number | null
@@ -230,8 +248,15 @@ type EditorState = {
   selectBlock: (blockId: string, opts?: { additive?: boolean; toggle?: boolean }) => void
   selectAllBlocks: () => void
   clearSelection: () => void
+  setEditingBlockId: (id: string | null) => void
+  enterContentEdit: (blockId: string) => void
+  exitContentEdit: () => void
   duplicateSelected: () => void
+  copySelected: () => void
+  pasteBlocks: () => void
   deleteSelected: () => void
+  groupSelected: () => void
+  ungroupSelected: () => void
   setSyncSelectedStyle: (v: boolean) => void
   copyStyle: () => void
   pasteStyle: () => void
@@ -275,6 +300,11 @@ type EditorState = {
   undo: () => void
   redo: () => void
   setSvgMarkup: (markup: string) => void
+  setEditorLayers: (layers: {
+    paperMarkup: string
+    svgDefsMarkup: string
+    inkLayers: InkEditorLayer[]
+  }) => void
   setRendering: (v: boolean) => void
   setError: (e: string | null) => void
   replaceDocument: (doc: WriterDocument) => void
@@ -358,10 +388,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   past: [],
   future: [],
   svgMarkup: '',
+  paperMarkup: '',
+  svgDefsMarkup: '',
+  inkLayers: [],
   isRendering: false,
   error: null,
   selectedBlock: true,
   selectedBlockIds: [initialDoc.activeBlockId],
+  editingBlockId: null,
   selectionTarget: 'block',
   selectedEffectId: null,
   inkBounds: { x: 48, y: 48, width: 400, height: 120 },
@@ -383,6 +417,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     pauseBetweenLines: true,
     naturalPauses: true,
     progress: 1,
+    diacriticMode: 'afterLetters',
     diacriticDelay: 0.3,
     letterDelay: 0.5,
     wordPause: 1.2,
@@ -394,6 +429,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   glyphCount: 0,
   syncSelectedStyle: false,
   copiedStyle: null,
+  copiedBlocks: null,
   canvasFocused: false,
   saveStatus: 'saved',
   lastSavedAt: null,
@@ -1124,14 +1160,28 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     })),
   selectBlock: (blockId, opts) =>
     set((s) => {
+      const clicked = s.document.blocks.find((b) => b.id === blockId)
+      const groupIds =
+        clicked?.groupId
+          ? blocksOnPage(s.document)
+              .filter((b) => b.groupId === clicked.groupId)
+              .map((b) => b.id)
+          : [blockId]
       let ids = [...s.selectedBlockIds]
       if (opts?.toggle) {
-        if (ids.includes(blockId)) ids = ids.filter((id) => id !== blockId)
-        else ids.push(blockId)
+        if (ids.includes(blockId)) {
+          ids = ids.filter((id) => !groupIds.includes(id) && id !== blockId)
+        } else {
+          for (const id of groupIds) {
+            if (!ids.includes(id)) ids.push(id)
+          }
+        }
       } else if (opts?.additive) {
-        if (!ids.includes(blockId)) ids.push(blockId)
+        for (const id of groupIds) {
+          if (!ids.includes(id)) ids.push(id)
+        }
       } else {
-        ids = [blockId]
+        ids = groupIds
       }
       if (!ids.length) ids = [blockId]
       const activeId = ids.includes(blockId) ? blockId : ids[ids.length - 1]!
@@ -1140,6 +1190,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         selectedBlockIds: ids,
         selectedBlock: true,
         selectionTarget: 'block' as const,
+        editingBlockId: null,
       }
     }),
   selectAllBlocks: () =>
@@ -1150,6 +1201,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         selectedBlockIds: ids,
         selectedBlock: true,
         selectionTarget: 'block' as const,
+        editingBlockId: null,
         document: activateBlock(syncActiveBlock(s.document), ids[ids.length - 1]!),
       }
     }),
@@ -1158,7 +1210,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       selectedBlock: false,
       selectedBlockIds: [],
       selectionTarget: 'paper',
+      editingBlockId: null,
     }),
+  setEditingBlockId: (editingBlockId) => set({ editingBlockId }),
+  enterContentEdit: (blockId) =>
+    set((s) => ({
+      document: activateBlock(syncActiveBlock(s.document), blockId),
+      selectedBlockIds: [blockId],
+      selectedBlock: true,
+      selectionTarget: 'block' as const,
+      editingBlockId: blockId,
+      canvasFocused: true,
+    })),
+  exitContentEdit: () => set({ editingBlockId: null }),
   duplicateSelected: () =>
     set((s) => {
       if (isPageLocked(s.document)) return s
@@ -1166,7 +1230,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const ids = targetIds(s)
       const sources = synced.blocks.filter((b) => ids.includes(b.id))
       if (!sources.length) return s
-      const clones = sources.map((src) => cloneBlock(src, { offset: true, newSeed: true }))
+      const groupMap = new Map<string, string>()
+      const clones = sources.map((src) => {
+        const clone = cloneBlock(src, { offset: true, newSeed: true })
+        if (src.groupId) {
+          let nextGroup = groupMap.get(src.groupId)
+          if (!nextGroup) {
+            nextGroup = createId('group')
+            groupMap.set(src.groupId, nextGroup)
+          }
+          clone.groupId = nextGroup
+        }
+        return clone
+      })
       const next = activateBlock(
         { ...synced, blocks: [...synced.blocks, ...clones] },
         clones[clones.length - 1]!.id,
@@ -1175,6 +1251,49 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         ...pushHistory(s, next),
         selectedBlockIds: clones.map((c) => c.id),
         selectedBlock: true,
+        editingBlockId: null,
+      }
+    }),
+  copySelected: () =>
+    set((s) => {
+      const ids = targetIds(s)
+      const sources = s.document.blocks.filter((b) => ids.includes(b.id))
+      if (!sources.length) return s
+      return {
+        copiedBlocks: sources.map((src) =>
+          cloneBlock(src, { offset: false, newSeed: false, pageId: src.pageId }),
+        ),
+      }
+    }),
+  pasteBlocks: () =>
+    set((s) => {
+      if (!s.copiedBlocks?.length || isPageLocked(s.document)) return s
+      const synced = syncActiveBlock(s.document)
+      const pageId = synced.activePageId
+      const groupMap = new Map<string, string>()
+      const clones = s.copiedBlocks.map((src) => {
+        const clone = cloneBlock(src, { offset: true, newSeed: true, pageId })
+        if (src.groupId) {
+          let nextGroup = groupMap.get(src.groupId)
+          if (!nextGroup) {
+            nextGroup = createId('group')
+            groupMap.set(src.groupId, nextGroup)
+          }
+          clone.groupId = nextGroup
+        } else {
+          clone.groupId = null
+        }
+        return clone
+      })
+      const next = activateBlock(
+        { ...synced, blocks: [...synced.blocks, ...clones] },
+        clones[clones.length - 1]!.id,
+      )
+      return {
+        ...pushHistory(s, next),
+        selectedBlockIds: clones.map((c) => c.id),
+        selectedBlock: true,
+        editingBlockId: null,
       }
     }),
   deleteSelected: () =>
@@ -1194,6 +1313,45 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return {
         ...pushHistory(s, activateBlock({ ...synced, blocks: nextBlocks }, active.id)),
         selectedBlockIds: [active.id],
+        editingBlockId: null,
+      }
+    }),
+  groupSelected: () =>
+    set((s) => {
+      if (isPageLocked(s.document)) return s
+      const ids = targetIds(s)
+      if (ids.length < 2) return s
+      const groupId = createId('group')
+      const synced = syncActiveBlock(s.document)
+      const next = updateBlocksByIds(synced, ids, (b) => ({ ...b, groupId }))
+      return {
+        ...pushHistory(s, next),
+        selectedBlockIds: ids,
+        selectedBlock: true,
+      }
+    }),
+  ungroupSelected: () =>
+    set((s) => {
+      if (isPageLocked(s.document)) return s
+      const ids = targetIds(s)
+      if (!ids.length) return s
+      const synced = syncActiveBlock(s.document)
+      const selected = synced.blocks.filter((b) => ids.includes(b.id))
+      const groupIds = new Set(
+        selected.map((b) => b.groupId).filter((g): g is string => Boolean(g)),
+      )
+      if (!groupIds.size) return s
+      const ungroupIds = blocksOnPage(synced)
+        .filter((b) => b.groupId && groupIds.has(b.groupId))
+        .map((b) => b.id)
+      const next = updateBlocksByIds(synced, ungroupIds, (b) => ({
+        ...b,
+        groupId: null,
+      }))
+      return {
+        ...pushHistory(s, next),
+        selectedBlockIds: ungroupIds,
+        selectedBlock: true,
       }
     }),
   setSyncSelectedStyle: (syncSelectedStyle) => set({ syncSelectedStyle }),
@@ -1637,6 +1795,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }
     }),
   setSvgMarkup: (svgMarkup) => set({ svgMarkup }),
+  setEditorLayers: ({ paperMarkup, svgDefsMarkup, inkLayers }) =>
+    set({ paperMarkup, svgDefsMarkup, inkLayers }),
   setRendering: (isRendering) => set({ isRendering }),
   setError: (error) => set({ error }),
   replaceDocument: (document) => {

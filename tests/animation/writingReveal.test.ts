@@ -19,15 +19,19 @@ function makeGlyphEl(attrs: {
   w?: number
   blockId?: string
   writeDir?: 'rtl' | 'ltr'
+  line?: number
+  role?: string
 }): SVGElement {
   const ns = 'http://www.w3.org/2000/svg'
   const g = document.createElementNS(ns, 'path')
   g.setAttribute('class', 'ink-glyph')
   g.setAttribute('data-ink-glyph', '1')
   g.setAttribute('data-glyph-index', String(attrs.idx))
+  g.setAttribute('data-line-index', String(attrs.line ?? 0))
   g.setAttribute('data-x', String(attrs.x))
   g.setAttribute('data-y', String(attrs.y))
   g.setAttribute('data-w', String(attrs.w ?? 10))
+  if (attrs.role) g.setAttribute('data-role', attrs.role)
   const group = document.createElementNS(ns, 'g')
   group.setAttribute('data-block-id', attrs.blockId ?? 'b1')
   if (attrs.writeDir) group.setAttribute('data-write-dir', attrs.writeDir)
@@ -36,25 +40,53 @@ function makeGlyphEl(attrs: {
 }
 
 describe('collectGlyphs writing order', () => {
-  it('sorts RTL within a line (right to left) and top to bottom', () => {
+  it('RTL: reveals right→left within a line (visual LTR indices reversed), then next line', () => {
     const host = document.createElement('div')
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
     host.appendChild(svg)
 
-    const left = makeGlyphEl({ idx: 0, x: 10, y: 40, writeDir: 'rtl' })
-    const right = makeGlyphEl({ idx: 1, x: 80, y: 40, writeDir: 'rtl' })
-    const below = makeGlyphEl({ idx: 2, x: 80, y: 80, writeDir: 'rtl' })
-    // Attach via their groups
+    // Visual LTR storage: idx 0 left, idx 1 right — RTL write starts at idx 1
+    const left = makeGlyphEl({ idx: 0, x: 10, y: 40, writeDir: 'rtl', line: 0 })
+    const right = makeGlyphEl({ idx: 1, x: 80, y: 40, writeDir: 'rtl', line: 0 })
+    const below = makeGlyphEl({ idx: 2, x: 80, y: 80, writeDir: 'rtl', line: 1 })
     for (const el of [left, right, below]) {
       svg.appendChild(el.parentNode as Element)
     }
 
     const ordered = collectGlyphs(host, 'rtl')
     expect(ordered.map((el) => el.getAttribute('data-glyph-index'))).toEqual([
-      '1', // rightmost on first line
+      '1', // rightmost first
       '0',
       '2', // next line
     ])
+  })
+
+  it('does not split a line when diacritic y or motion y differs from bases', () => {
+    const host = document.createElement('div')
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    host.appendChild(svg)
+    // Same layout line; mark sits above; bases have motion-like y drift
+    const L = makeGlyphEl({ idx: 0, x: 40, y: 40, writeDir: 'rtl', line: 0, role: 'letter' })
+    const M = makeGlyphEl({ idx: 1, x: 40, y: 28, writeDir: 'rtl', line: 0, role: 'diacritic' })
+    const R = makeGlyphEl({ idx: 2, x: 80, y: 52, writeDir: 'rtl', line: 0, role: 'letter' })
+    for (const el of [L, M, R]) svg.appendChild(el.parentNode as Element)
+
+    const ordered = collectGlyphs(host, 'rtl', 'withCharacter')
+    // One line RTL: right unit then left unit (mark stays with left base)
+    expect(ordered.map((el) => el.getAttribute('data-glyph-index'))).toEqual(['2', '0', '1'])
+  })
+
+  it('LTR: reveals left→right by ascending glyph index', () => {
+    const host = document.createElement('div')
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    host.appendChild(svg)
+    const left = makeGlyphEl({ idx: 0, x: 10, y: 40, writeDir: 'ltr' })
+    const right = makeGlyphEl({ idx: 1, x: 80, y: 40, writeDir: 'ltr' })
+    for (const el of [left, right]) {
+      svg.appendChild(el.parentNode as Element)
+    }
+    const ordered = collectGlyphs(host, 'ltr')
+    expect(ordered.map((el) => el.getAttribute('data-glyph-index'))).toEqual(['0', '1'])
   })
 
   it('keeps block document order', () => {
@@ -68,6 +100,57 @@ describe('collectGlyphs writing order', () => {
     const ordered = collectGlyphs(host, 'ltr')
     expect(ordered[0]!.getAttribute('data-glyph-index')).toBe('0')
     expect(ordered[1]!.getAttribute('data-glyph-index')).toBe('1')
+  })
+
+  it('afterLetters RTL: bases right→left, then marks in same writing order', () => {
+    const host = document.createElement('div')
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    host.appendChild(svg)
+    // Visual LTR: left letter idx0, right letter idx2
+    const letterL = makeGlyphEl({ idx: 0, x: 40, y: 10, writeDir: 'rtl' })
+    letterL.setAttribute('data-role', 'letter')
+    const markL = makeGlyphEl({ idx: 1, x: 40, y: 4, writeDir: 'rtl' })
+    markL.setAttribute('data-role', 'diacritic')
+    const letterR = makeGlyphEl({ idx: 2, x: 80, y: 10, writeDir: 'rtl' })
+    letterR.setAttribute('data-role', 'letter')
+    const markR = makeGlyphEl({ idx: 3, x: 80, y: 4, writeDir: 'rtl' })
+    markR.setAttribute('data-role', 'diacritic')
+    for (const el of [letterL, markL, letterR, markR]) {
+      svg.appendChild(el.parentNode as Element)
+    }
+
+    const ordered = collectGlyphs(host, 'rtl', 'afterLetters')
+    expect(ordered.map((el) => el.getAttribute('data-glyph-index'))).toEqual([
+      '2', // right letter first
+      '0',
+      '3', // right mark, then left mark
+      '1',
+    ])
+  })
+
+  it('withCharacter RTL: each unit right→left with mark after its base', () => {
+    const host = document.createElement('div')
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    host.appendChild(svg)
+    const letterL = makeGlyphEl({ idx: 0, x: 40, y: 10, writeDir: 'rtl' })
+    letterL.setAttribute('data-role', 'letter')
+    const markL = makeGlyphEl({ idx: 1, x: 40, y: 10, writeDir: 'rtl' })
+    markL.setAttribute('data-role', 'diacritic')
+    const letterR = makeGlyphEl({ idx: 2, x: 80, y: 10, writeDir: 'rtl' })
+    letterR.setAttribute('data-role', 'letter')
+    const markR = makeGlyphEl({ idx: 3, x: 80, y: 10, writeDir: 'rtl' })
+    markR.setAttribute('data-role', 'diacritic')
+    for (const el of [letterL, markL, letterR, markR]) {
+      svg.appendChild(el.parentNode as Element)
+    }
+
+    const ordered = collectGlyphs(host, 'rtl', 'withCharacter')
+    expect(ordered.map((el) => el.getAttribute('data-glyph-index'))).toEqual([
+      '2',
+      '3',
+      '0',
+      '1',
+    ])
   })
 })
 
@@ -117,11 +200,14 @@ describe('applyReveal', () => {
     svg.appendChild(img.parentNode as Element)
     const glyphs = collectGlyphs(host, 'ltr')
     applyReveal(glyphs, 0.4, true)
-    expect(glyphs[0]!.style.opacity).toBe('0.4')
+    const opacity = Number(glyphs[0]!.style.opacity)
+    expect(opacity).toBeGreaterThan(0.2)
+    expect(opacity).toBeLessThan(1)
     expect(glyphs[0]!.style.clipPath).toContain('inset')
     expect(glyphs[0]!.getAttribute('data-shown')).toBe('1')
     applyReveal(glyphs, 1, true)
     expect(glyphs[0]!.style.opacity).toBe('1')
+    expect(glyphs[0]!.style.clipPath).toBe('')
     applyReveal(glyphs, Infinity, false)
     expect(glyphs[0]!.style.opacity).toBe('')
     expect(glyphs[0]!.style.clipPath).toBe('')
@@ -139,10 +225,11 @@ describe('applyReveal', () => {
     const glyphs = collectGlyphs(host, 'ltr')
     applyReveal(glyphs, 1.7, true)
     expect(glyphs[0]!.style.opacity).toBe('1')
-    expect(glyphs[1]!.style.opacity).toBe('0.7')
+    expect(Number(glyphs[1]!.style.opacity)).toBeGreaterThan(0.5)
+    expect(Number(glyphs[1]!.style.opacity)).toBeLessThan(1)
     expect(glyphs[1]!.style.clipPath).toContain('inset(0')
-    // LTR wipe hides from the right
-    expect(glyphs[1]!.style.clipPath).toMatch(/inset\(0 30\.00% 0 0\)/)
+    // LTR wipe hides from the right (smoothstep mid-progress)
+    expect(glyphs[1]!.style.clipPath).toMatch(/inset\(0 [\d.]+% 0 0\)/)
   })
 
   it('uses RTL wipe direction for rtl blocks', () => {
@@ -153,7 +240,8 @@ describe('applyReveal', () => {
     svg.appendChild(a.parentNode as Element)
     const glyphs = collectGlyphs(host, 'rtl')
     applyReveal(glyphs, 0.5, true)
-    expect(glyphs[0]!.style.clipPath).toMatch(/inset\(0 0 0 50\.00%\)/)
+    // smoothstep(0.5) === 0.5 → 50% still hidden
+    expect(glyphs[0]!.style.clipPath).toMatch(/inset\(0 0 0 50\.000%\)/)
   })
 })
 

@@ -3,16 +3,6 @@
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { NAV_GROUPS } from '@/components/shell/navGroups'
 import { cn } from '@/lib/utils'
-import { STYLE_PRESET_LABELS, type StylePresetId } from '@/lib/styles/presets'
-
-const STYLE_CHIPS: Exclude<StylePresetId, 'custom'>[] = [
-  'clean',
-  'natural',
-  'school',
-  'fountain',
-  'calligraphy',
-  'messy',
-]
 
 interface Props {
   /** Called when a section item is clicked (for mobile drawer open) */
@@ -22,8 +12,6 @@ interface Props {
 export function SectionNav({ onSelect }: Props) {
   const active = useEditorStore((s) => s.activeSection)
   const setActive = useEditorStore((s) => s.setActiveSection)
-  const applyStyle = useEditorStore((s) => s.applyStyle)
-  const stylePresetId = useEditorStore((s) => s.document.stylePresetId)
   const setZoom = useEditorStore((s) => s.setZoom)
 
   return (
@@ -70,27 +58,11 @@ export function SectionNav({ onSelect }: Props) {
           </div>
         ))}
 
-        {/* Style chips + zoom reset — pushed to right */}
-        <div className="ml-auto flex shrink-0 items-center gap-1 border-l ui-border px-2">
-          {STYLE_CHIPS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => applyStyle(id)}
-              className={cn(
-                'shrink-0 rounded-full px-2 py-0.5 text-[10px] transition-colors',
-                stylePresetId === id
-                  ? 'ui-accent'
-                  : 'ui-panel-card ui-muted-fg ring-1 ring-[var(--border-strong)] hover:bg-[var(--panel-muted)]',
-              )}
-            >
-              {STYLE_PRESET_LABELS[id]}
-            </button>
-          ))}
+        <div className="ml-auto flex shrink-0 items-center border-l ui-border px-2">
           <button
             type="button"
             onClick={() => setZoom(1)}
-            className="ml-1 shrink-0 text-[10px] ui-muted hover:text-[var(--foreground)]"
+            className="shrink-0 text-[10px] ui-muted hover:text-[var(--foreground)]"
             title="Reset zoom"
           >
             Reset zoom

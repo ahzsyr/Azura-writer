@@ -23,6 +23,8 @@ import { NAV_GROUPS } from '@/components/shell/navGroups'
 
 type MobileDrawer = 'none' | 'tools' | 'inspector'
 
+const EDGE_PX = 20
+
 export function Workspace() {
   const { diagnosticsRef } = useRendererPipeline()
   useAutosave()
@@ -30,6 +32,8 @@ export function Workspace() {
   useEditorSettings()
   const canvasFullscreen = useEditorStore((s) => s.canvasFullscreen)
   const [drawer, setDrawer] = useState<MobileDrawer>('none')
+  const [peekLeft, setPeekLeft] = useState(false)
+  const [peekRight, setPeekRight] = useState(false)
   // Left tool panel collapse — persisted to localStorage
   const [toolsOpen, setToolsOpenRaw] = useState(() => {
     try {
@@ -51,6 +55,8 @@ export function Workspace() {
   const [liveAnnouncement, setLiveAnnouncement] = useState('')
   const prevRenderingRef = useRef(false)
   const prevSaveStatusRef = useRef(saveStatus)
+  const peekLeftRef = useRef(false)
+  const peekRightRef = useRef(false)
 
   // Show template picker on first launch
   useEffect(() => {
@@ -82,6 +88,49 @@ export function Workspace() {
 
   useEffect(() => {
     if (canvasFullscreen) setDrawer('none')
+    else {
+      setPeekLeft(false)
+      setPeekRight(false)
+      peekLeftRef.current = false
+      peekRightRef.current = false
+    }
+  }, [canvasFullscreen])
+
+  // Edge-hover reveal for left/right panels while in fullscreen
+  useEffect(() => {
+    if (!canvasFullscreen) return
+
+    const onMove = (e: MouseEvent) => {
+      const nearLeft = e.clientX <= EDGE_PX
+      const nearRight = e.clientX >= window.innerWidth - EDGE_PX
+      if (nearLeft && !peekLeftRef.current) {
+        peekLeftRef.current = true
+        setPeekLeft(true)
+      } else if (
+        !nearLeft &&
+        peekLeftRef.current &&
+        e.clientX > 260 &&
+        !(e.target instanceof Element && e.target.closest('[data-fs-peek="left"]'))
+      ) {
+        peekLeftRef.current = false
+        setPeekLeft(false)
+      }
+      if (nearRight && !peekRightRef.current) {
+        peekRightRef.current = true
+        setPeekRight(true)
+      } else if (
+        !nearRight &&
+        peekRightRef.current &&
+        e.clientX < window.innerWidth - 290 &&
+        !(e.target instanceof Element && e.target.closest('[data-fs-peek="right"]'))
+      ) {
+        peekRightRef.current = false
+        setPeekRight(false)
+      }
+    }
+
+    window.addEventListener('mousemove', onMove)
+    return () => window.removeEventListener('mousemove', onMove)
   }, [canvasFullscreen])
 
   return (
@@ -285,6 +334,135 @@ export function Workspace() {
               ))}
           </nav>
           <StatusBar getSnapshot={() => diagnosticsRef.current} />
+        </>
+      )}
+
+      {/* Fullscreen: edge-hover left/right tool panels (above fixed canvas) */}
+      {canvasFullscreen && (
+        <>
+          <aside
+            data-fs-peek="left"
+            className={`fixed inset-y-0 left-0 z-[65] flex w-[min(100vw-2.5rem,240px)] flex-col border-r ui-border ui-chrome shadow-2xl transition-transform duration-200 ${
+              peekLeft ? 'translate-x-0 pointer-events-auto' : '-translate-x-full pointer-events-none'
+            }`}
+            onMouseEnter={() => {
+              peekLeftRef.current = true
+              setPeekLeft(true)
+            }}
+            onMouseLeave={() => {
+              peekLeftRef.current = false
+              setPeekLeft(false)
+            }}
+          >
+            <div className="flex items-center justify-between border-b ui-border px-3 py-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider ui-muted">
+                {activeSection}
+              </span>
+              <button
+                type="button"
+                className="rounded p-0.5 hover:bg-[var(--panel-muted)] ui-muted"
+                onClick={() => {
+                  peekLeftRef.current = false
+                  setPeekLeft(false)
+                }}
+                title="Hide tools"
+                aria-label="Hide tools"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+              <SectionPanel />
+            </div>
+          </aside>
+
+          <aside
+            data-fs-peek="right"
+            className={`fixed inset-y-0 right-0 z-[65] flex w-[min(100vw-2.5rem,280px)] flex-col border-l ui-border ui-chrome shadow-2xl transition-transform duration-200 ${
+              peekRight ? 'translate-x-0 pointer-events-auto' : 'translate-x-full pointer-events-none'
+            }`}
+            onMouseEnter={() => {
+              peekRightRef.current = true
+              setPeekRight(true)
+            }}
+            onMouseLeave={() => {
+              peekRightRef.current = false
+              setPeekRight(false)
+            }}
+          >
+            <div className="flex items-center justify-between border-b ui-border px-3 py-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider ui-muted">
+                Pages · Layers · Inspector
+              </span>
+              <button
+                type="button"
+                className="rounded p-0.5 hover:bg-[var(--panel-muted)] ui-muted"
+                onClick={() => {
+                  peekRightRef.current = false
+                  setPeekRight(false)
+                }}
+                title="Hide panel"
+                aria-label="Hide panel"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <RightDock embedded />
+            </div>
+          </aside>
+
+          {/* Visible edge cues when panels are tucked away */}
+          {!peekLeft && (
+            <div
+              className="fixed inset-y-0 left-0 z-[66] flex w-3 cursor-pointer items-center justify-center"
+              onMouseEnter={() => {
+                peekLeftRef.current = true
+                setPeekLeft(true)
+              }}
+              title="Show tools"
+              aria-label="Show tools panel"
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                peekLeftRef.current = true
+                setPeekLeft(true)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  peekLeftRef.current = true
+                  setPeekLeft(true)
+                }
+              }}
+            >
+              <span className="h-16 w-1 rounded-full bg-stone-400/70" />
+            </div>
+          )}
+          {!peekRight && (
+            <div
+              className="fixed inset-y-0 right-0 z-[66] flex w-3 cursor-pointer items-center justify-center"
+              onMouseEnter={() => {
+                peekRightRef.current = true
+                setPeekRight(true)
+              }}
+              title="Show inspector"
+              aria-label="Show inspector panel"
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                peekRightRef.current = true
+                setPeekRight(true)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  peekRightRef.current = true
+                  setPeekRight(true)
+                }
+              }}
+            >
+              <span className="h-16 w-1 rounded-full bg-stone-400/70" />
+            </div>
+          )}
         </>
       )}
     </div>

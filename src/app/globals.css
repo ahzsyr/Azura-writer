@@ -96,9 +96,18 @@ body {
   box-sizing: border-box;
 }
 
-/* Opacity / wipe driven by writingReveal.applyReveal (inline styles). */
+/* Soft idle fade only — RAF write loop drives styles directly (no transition fight). */
 .ink-glyph {
-  transition: opacity 40ms linear, clip-path 40ms linear;
+  transition: opacity 80ms linear;
+}
+[data-writing-anim='1'] .ink-glyph {
+  transition: none !important;
+}
+
+/* Editor ink groups use CSS transforms matching the selection chrome. */
+[data-editor-block='true'] {
+  transform-box: fill-box;
+  transform-origin: 0 0;
 }
 
 /* Shell surface helpers — theme-aware */

@@ -51,8 +51,18 @@ export async function runGlyphEngine(
       fontSize: ctx.document.layout.fontSize,
       letterSpacing: ctx.document.layout.letterSpacing,
       lineSpacing: ctx.document.layout.lineSpacing,
+      margins: ctx.document.layout.margins,
+      pageSize: ctx.document.pageSize,
+      orientation: ctx.document.orientation,
+      customPage: ctx.document.customPage,
       textDirection: ctx.document.textDirection ?? 'rtl',
-      layoutLines: layout.lines.length,
+      layoutScale: layout.scale,
+      layoutLines: layout.lines.map((l) => ({
+        y: l.y,
+        n: l.glyphs.length,
+        x0: l.glyphs[0]?.x ?? 0,
+        x1: l.glyphs[l.glyphs.length - 1]?.x ?? 0,
+      })),
       // Align with LayoutEngine shapeCluster — mark roles depend on clusters.
       shapeCluster: 'mono-chars-v1',
     }),
@@ -66,6 +76,7 @@ export async function runGlyphEngine(
   const paragraphs = splitParagraphs(ctx.document.text)
   const geometries: GlyphGeometry[] = []
   let idx = 0
+  let lineNo = 0
   for (const line of layout.lines) {
     for (const g of line.glyphs) {
       const x = g.x
@@ -97,8 +108,10 @@ export async function runGlyphEngine(
         glyphId: g.glyphId,
         cluster: g.cluster,
         role: roleFromCluster(paragraph, g.cluster),
+        lineIndex: lineNo,
       })
     }
+    lineNo++
   }
 
   const result = { geometries, layout }

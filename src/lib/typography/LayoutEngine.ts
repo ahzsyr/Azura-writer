@@ -109,9 +109,8 @@ export async function runLayoutEngine(ctx: RenderContext): Promise<LayoutResult>
     return cached
   }
 
-  const { widthPt, heightPt } = resolvePagePt(doc)
+  const { widthPt } = resolvePagePt(doc)
   const pageW = widthPt
-  const pageH = heightPt
 
   const contentWidth =
     (pageW as number) -

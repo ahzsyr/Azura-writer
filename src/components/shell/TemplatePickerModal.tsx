@@ -40,6 +40,8 @@ function TemplateCard({
         className="w-full aspect-[3/4] overflow-hidden"
         style={{ background: tpl.thumbnailColor ?? '#f0ebe0' }}
       >
+        {/* Inline SVG data URL — next/image is not useful here */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={getTemplateThumbnailSvg(tpl.id)}
           alt={tpl.name}

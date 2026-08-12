@@ -35,7 +35,6 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
   const applyStyleToSelection = useEditorStore((s) => s.applyStyleToSelection)
   const applyMotionToSelection = useEditorStore((s) => s.applyMotionToSelection)
   const applyEffectsToSelection = useEditorStore((s) => s.applyEffectsToSelection)
-  const applyLayoutToSelection = useEditorStore((s) => s.applyLayoutToSelection)
   const applyEverythingToSelection = useEditorStore((s) => s.applyEverythingToSelection)
   const copyStyle = useEditorStore((s) => s.copyStyle)
   const pasteStyle = useEditorStore((s) => s.pasteStyle)
@@ -359,7 +358,7 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
             )}
             <input
               className="w-full rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm"
-              value={activeBlock.text}
+              value={activeBlock.text ?? ''}
               onChange={(e) => updateSignatureBlock(activeBlock.id, { text: e.target.value })}
               placeholder="Typed signature"
             />
@@ -370,7 +369,7 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
           <div className="space-y-2 rounded-md border ui-border ui-panel-card p-3">
             <Label className="text-[11px] ui-muted">Date</Label>
             <Select
-              value={activeBlock.format}
+              value={activeBlock.format ?? 'DD MMMM YYYY'}
               onValueChange={(v) =>
                 updateDateBlock(activeBlock.id, {
                   format: v as typeof activeBlock.format,
@@ -413,7 +412,7 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
               <input
                 type="date"
                 className="w-full rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm"
-                value={activeBlock.date}
+                value={activeBlock.date ?? ''}
                 onChange={(e) => updateDateBlock(activeBlock.id, { date: e.target.value })}
               />
             )}

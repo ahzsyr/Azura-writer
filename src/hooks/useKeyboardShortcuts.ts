@@ -23,11 +23,40 @@ export function handleEditorShortcut(
     getState: () => ReturnType<typeof useEditorStore.getState>
   },
 ): boolean {
-  if (opts.isTyping) return false
+  const s = opts.getState()
   const mod = e.metaKey || e.ctrlKey
   const key = e.key
   const lower = key.toLowerCase()
-  const s = opts.getState()
+
+  // Escape always exits content edit / fullscreen / clears selection, even while typing in the overlay.
+  if (key === 'Escape') {
+    e.preventDefault()
+    if (s.showShortcutsHelp) {
+      s.setShowShortcutsHelp(false)
+      return true
+    }
+    if (s.editingBlockId) {
+      s.exitContentEdit()
+      return true
+    }
+    if (s.canvasFullscreen) {
+      s.setCanvasFullscreen(false)
+      return true
+    }
+    if (!opts.isTyping) {
+      s.clearSelection()
+      return true
+    }
+    return false
+  }
+
+  if (opts.isTyping) return false
+
+  if (lower === 'f' && !mod && !e.altKey) {
+    e.preventDefault()
+    s.setCanvasFullscreen(!s.canvasFullscreen)
+    return true
+  }
 
   if (mod && lower === 'z' && !e.shiftKey) {
     e.preventDefault()
@@ -42,18 +71,26 @@ export function handleEditorShortcut(
   if (mod && lower === 'c') {
     if (!s.canvasFocused) return false
     e.preventDefault()
-    s.copyStyle()
+    if (e.shiftKey) s.copyStyle()
+    else s.copySelected()
     return true
   }
   if (mod && lower === 'v') {
     if (!s.canvasFocused) return false
     e.preventDefault()
-    s.pasteStyle()
+    if (e.shiftKey) s.pasteStyle()
+    else s.pasteBlocks()
     return true
   }
   if (mod && lower === 'd') {
     e.preventDefault()
     s.duplicateSelected()
+    return true
+  }
+  if (mod && lower === 'g') {
+    e.preventDefault()
+    if (e.shiftKey) s.ungroupSelected()
+    else s.groupSelected()
     return true
   }
   if (mod && lower === 'a') {
@@ -109,15 +146,6 @@ export function handleEditorShortcut(
   if (key === 'Delete' || key === 'Backspace') {
     e.preventDefault()
     s.deleteSelected()
-    return true
-  }
-  if (key === 'Escape') {
-    e.preventDefault()
-    if (s.showShortcutsHelp) {
-      s.setShowShortcutsHelp(false)
-      return true
-    }
-    s.clearSelection()
     return true
   }
   if (key === '?' || (e.shiftKey && key === '/')) {

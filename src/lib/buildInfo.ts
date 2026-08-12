@@ -17,9 +17,14 @@ export function getBuildLabel(): string {
 export function getBuildTooltip(): string {
   const t = getBuildTime()
   if (!t) return `AZURA Writer ${getBuildLabel()}`
-  try {
-    return `AZURA Writer ${getBuildLabel()} · built ${new Date(t).toLocaleString()}`
-  } catch {
+  const date = new Date(t)
+  if (Number.isNaN(date.getTime())) {
     return `AZURA Writer ${getBuildLabel()} · built ${t}`
   }
+  const formatted = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    date.getUTCDate(),
+  ).padStart(2, '0')} ${String(date.getUTCHours()).padStart(2, '0')}:${String(
+    date.getUTCMinutes(),
+  ).padStart(2, '0')}:${String(date.getUTCSeconds()).padStart(2, '0')} UTC`
+  return `AZURA Writer ${getBuildLabel()} · built ${formatted}`
 }

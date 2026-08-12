@@ -48,9 +48,25 @@ export type RenderContext = {
   }
 }
 
+export type InkEditorLayer = {
+  blockId: string
+  blockType: string
+  writeDir: 'rtl' | 'ltr'
+  zIndex: number
+  bounds: { x: number; y: number; width: number; height: number }
+  /** Path/image markup only — no outer group transform (parent HTML applies CSS). */
+  innerMarkup: string
+}
+
 export type RenderOutput = {
   kind: 'svg'
   markup: string
   widthPt: number
   heightPt: number
+  /** Raw SVG filter defs markup (contents of <defs>). */
+  defsMarkup?: string
+  /** Paper-only SVG for the editor (ink drawn in transformed HTML layers). */
+  paperMarkup?: string
+  /** Per-block ink for editor layers that share transforms with selection chrome. */
+  inkLayers?: InkEditorLayer[]
 }

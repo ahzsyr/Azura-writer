@@ -8,9 +8,6 @@ import {
   Redo2,
   Grid3X3,
   Download,
-  FilePlus,
-  FolderOpen,
-  Save,
   Play,
   Square,
   ChevronDown,
@@ -25,6 +22,16 @@ import { createRenderContext } from '@/lib/worker/RenderBridge'
 import { buildDocumentScene } from '@/lib/rendering/RenderingEngine'
 import { downloadBlob, exportScene, type ExportFormat } from '@/lib/export'
 import { ThemeSelector } from '@/components/shell/ThemeSelector'
+import { STYLE_PRESET_LABELS, type StylePresetId } from '@/lib/styles/presets'
+
+const STYLE_CHIPS: Exclude<StylePresetId, 'custom'>[] = [
+  'clean',
+  'natural',
+  'school',
+  'fountain',
+  'calligraphy',
+  'messy',
+]
 
 interface MenuDropProps {
   label: string
@@ -92,7 +99,7 @@ function Separator() {
   return <div className="my-1 border-t ui-border" />
 }
 
-type ActiveMenu = 'none' | 'file' | 'edit' | 'view' | 'export'
+type ActiveMenu = 'none' | 'file' | 'edit' | 'view' | 'style' | 'export'
 
 export function MenuBar() {
   const doc = useEditorStore((s) => s.document)
@@ -104,16 +111,31 @@ export function MenuBar() {
   const setShowGrid = useEditorStore((s) => s.setShowGrid)
   const showRulers = useEditorStore((s) => s.showRulers)
   const setShowRulers = useEditorStore((s) => s.setShowRulers)
-  const newDocument = useEditorStore((s) => s.newDocument)
   const setShowTemplatePicker = useEditorStore((s) => s.setShowTemplatePicker)
   const replaceDocument = useEditorStore((s) => s.replaceDocument)
   const setDocName = useEditorStore((s) => s.setDocName)
+  const applyStyle = useEditorStore((s) => s.applyStyle)
+  const stylePresetId = useEditorStore((s) => s.document.stylePresetId)
   const animation = useEditorStore((s) => s.animation)
   const setAnimation = useEditorStore((s) => s.setAnimation)
   const saveStatus = useEditorStore((s) => s.saveStatus)
   const setSaveStatus = useEditorStore((s) => s.setSaveStatus)
   const setCanvasFullscreen = useEditorStore((s) => s.setCanvasFullscreen)
   const canvasFullscreen = useEditorStore((s) => s.canvasFullscreen)
+  const duplicateSelected = useEditorStore((s) => s.duplicateSelected)
+  const copySelected = useEditorStore((s) => s.copySelected)
+  const pasteBlocks = useEditorStore((s) => s.pasteBlocks)
+  const deleteSelected = useEditorStore((s) => s.deleteSelected)
+  const copyStyle = useEditorStore((s) => s.copyStyle)
+  const pasteStyle = useEditorStore((s) => s.pasteStyle)
+  const groupSelected = useEditorStore((s) => s.groupSelected)
+  const ungroupSelected = useEditorStore((s) => s.ungroupSelected)
+  const selectAllBlocks = useEditorStore((s) => s.selectAllBlocks)
+  const bringForward = useEditorStore((s) => s.bringForward)
+  const sendBackward = useEditorStore((s) => s.sendBackward)
+  const setBlockLocked = useEditorStore((s) => s.setBlockLocked)
+  const selectedBlockIds = useEditorStore((s) => s.selectedBlockIds)
+  const setShowShortcutsHelp = useEditorStore((s) => s.setShowShortcutsHelp)
 
   const openRef = useRef<HTMLInputElement>(null)
   const [activeMenu, setActiveMenu] = useState<ActiveMenu>('none')
@@ -150,11 +172,6 @@ export function MenuBar() {
     autosaveDocument(withName)
     setSaveStatus('saved', Date.now())
     close()
-  }
-
-  function openRecent() {
-    setRecent(listRecentProjects())
-    toggle('file')
   }
 
   async function onExport() {
@@ -242,6 +259,34 @@ export function MenuBar() {
       <MenuDrop label="Edit" open={activeMenu === 'edit'} onToggle={() => toggle('edit')} onClose={close}>
         <MenuItem label="Undo" shortcut="⌘Z" onClick={() => { undo(); close() }} />
         <MenuItem label="Redo" shortcut="⌘⇧Z" onClick={() => { redo(); close() }} />
+        <Separator />
+        <MenuItem label="Cut / Delete" shortcut="Del" onClick={() => { deleteSelected(); close() }} />
+        <MenuItem label="Copy" shortcut="⌘C" onClick={() => { copySelected(); close() }} />
+        <MenuItem label="Paste" shortcut="⌘V" onClick={() => { pasteBlocks(); close() }} />
+        <MenuItem label="Duplicate" shortcut="⌘D" onClick={() => { duplicateSelected(); close() }} />
+        <MenuItem label="Select All" shortcut="⌘A" onClick={() => { selectAllBlocks(); close() }} />
+        <Separator />
+        <MenuItem label="Copy Style" shortcut="⌘⇧C" onClick={() => { copyStyle(); close() }} />
+        <MenuItem label="Paste Style" shortcut="⌘⇧V" onClick={() => { pasteStyle(); close() }} />
+        <Separator />
+        <MenuItem label="Group" shortcut="⌘G" onClick={() => { groupSelected(); close() }} />
+        <MenuItem label="Ungroup" shortcut="⌘⇧G" onClick={() => { ungroupSelected(); close() }} />
+        <Separator />
+        <MenuItem label="Bring Forward" shortcut="⌘]" onClick={() => { bringForward(); close() }} />
+        <MenuItem label="Send Backward" shortcut="⌘[" onClick={() => { sendBackward(); close() }} />
+        <MenuItem
+          label="Lock / Unlock"
+          onClick={() => {
+            const id = selectedBlockIds[0] ?? doc.activeBlockId
+            if (id) {
+              const locked = Boolean(doc.blocks.find((b) => b.id === id)?.locked)
+              setBlockLocked(id, !locked)
+            }
+            close()
+          }}
+        />
+        <Separator />
+        <MenuItem label="Keyboard Shortcuts" shortcut="?" onClick={() => { setShowShortcutsHelp(true); close() }} />
       </MenuDrop>
 
       {/* View menu */}
@@ -251,6 +296,28 @@ export function MenuBar() {
         <Separator />
         <MenuItem label={`Zoom: ${Math.round(zoom * 100)}%`} onClick={() => { setZoom(1); close() }} />
         <MenuItem label={canvasFullscreen ? 'Exit Fullscreen' : 'Fullscreen'} shortcut="F" onClick={() => { setCanvasFullscreen(!canvasFullscreen); close() }} />
+      </MenuDrop>
+
+      {/* Style presets */}
+      <MenuDrop label="Style" open={activeMenu === 'style'} onToggle={() => toggle('style')} onClose={close}>
+        {STYLE_CHIPS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            className={`flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left text-sm hover:bg-[var(--panel-muted)] ${
+              stylePresetId === id ? 'font-medium' : ''
+            }`}
+            onClick={() => {
+              applyStyle(id)
+              close()
+            }}
+          >
+            <span>{STYLE_PRESET_LABELS[id]}</span>
+            {stylePresetId === id && (
+              <span className="shrink-0 text-[10px] ui-muted">Active</span>
+            )}
+          </button>
+        ))}
       </MenuDrop>
 
       {/* Export menu */}

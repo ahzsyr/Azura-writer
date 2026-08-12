@@ -82,8 +82,17 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="ar" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
-        <script dangerouslySetInnerHTML={{ __html: chunkRecoveryBootScript }} />
+        {/* Plain inline scripts — next/script beforeInteractive causes SSR hydration mismatches */}
+        <script
+          id="azura-theme-boot"
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: themeBootScript }}
+        />
+        <script
+          id="azura-chunk-recovery"
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: chunkRecoveryBootScript }}
+        />
       </head>
       <body className="antialiased ui-app" dir="ltr" style={{ direction: 'ltr' }}>
         <ChunkLoadGuard />

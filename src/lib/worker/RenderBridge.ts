@@ -13,6 +13,8 @@ export interface RenderBridge {
   buildScene(doc: WriterDocument): Promise<DocumentScene>
   render(scene: DocumentScene, doc?: WriterDocument): Promise<RenderOutput>
   getDiagnostics(): ReturnType<ReturnType<typeof createDiagnosticsService>['snapshot']>
+  /** Drop layout/glyph/scene caches so typography changes cannot reuse stale ink. */
+  invalidateGeometryCaches(): void
 }
 
 let sharedFonts: FontRegistry | null = null
@@ -65,13 +67,13 @@ export function createMainThreadRenderBridge(): RenderBridge {
         ctx.document = doc
         ctx.rng = createRngFactory(doc.layout.seed)
       }
-      const key = `${scene.meta.seed}-${scene.diagnostics?.glyphCount}-${renderer.id}`
-      const cached = ctx.cache.render.get(key) as RenderOutput | undefined
-      if (cached) return cached
       const out = renderer.render(ctx, scene)
-      ctx.cache.render.set(key, out)
       lastCtx = ctx
       return out
+    },
+    invalidateGeometryCaches() {
+      sharedCache.clearAll()
+      blockFragments.clear()
     },
     getDiagnostics() {
       return lastCtx?.diagnostics.snapshot() ?? createDiagnosticsService().snapshot()

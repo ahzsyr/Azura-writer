@@ -7,6 +7,12 @@ export type WritingAnimationExportOptions = {
   naturalPauses: boolean
   /** Fraction of baseDelayMs for diacritic (harakat) glyphs. 0–1. Default 0.3. */
   diacriticDelay?: number
+  /**
+   * Harakat reveal order.
+   * - afterLetters (default): all base glyphs, then all diacritics
+   * - withCharacter: each diacritic follows its base letter
+   */
+  diacriticMode?: 'afterLetters' | 'withCharacter'
   /** Extra pause after each completed letter unit. Default 0. */
   letterDelay?: number
   /** Multiplier for inter-word pauses. Default 1. */

@@ -13,14 +13,19 @@ export function BlockContextMenu({ x, y, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const duplicateSelected = useEditorStore((s) => s.duplicateSelected)
   const deleteSelected = useEditorStore((s) => s.deleteSelected)
+  const copySelected = useEditorStore((s) => s.copySelected)
+  const pasteBlocks = useEditorStore((s) => s.pasteBlocks)
   const copyStyle = useEditorStore((s) => s.copyStyle)
   const pasteStyle = useEditorStore((s) => s.pasteStyle)
+  const groupSelected = useEditorStore((s) => s.groupSelected)
+  const ungroupSelected = useEditorStore((s) => s.ungroupSelected)
   const bringForward = useEditorStore((s) => s.bringForward)
   const bringToFront = useEditorStore((s) => s.bringToFront)
   const sendBackward = useEditorStore((s) => s.sendBackward)
   const sendToBack = useEditorStore((s) => s.sendToBack)
   const setBlockLocked = useEditorStore((s) => s.setBlockLocked)
   const setBlockVisible = useEditorStore((s) => s.setBlockVisible)
+  const enterContentEdit = useEditorStore((s) => s.enterContentEdit)
   const doc = useEditorStore((s) => s.document)
   const selectedBlockIds = useEditorStore((s) => s.selectedBlockIds)
 
@@ -28,6 +33,10 @@ export function BlockContextMenu({ x, y, onClose }: Props) {
   const primary = doc.blocks.find((b) => b.id === primaryId)
   const locked = Boolean(primary?.locked)
   const hidden = primary?.visible === false
+  const canGroup = selectedBlockIds.length >= 2
+  const canUngroup = selectedBlockIds.some((id) =>
+    Boolean(doc.blocks.find((b) => b.id === id)?.groupId),
+  )
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -50,10 +59,27 @@ export function BlockContextMenu({ x, y, onClose }: Props) {
   }
 
   const items: Array<{ label: string; action: () => void; danger?: boolean }> = [
+    {
+      label: 'Edit content',
+      action: () => {
+        if (primaryId) run(() => enterContentEdit(primaryId))
+        else onClose()
+      },
+    },
     { label: 'Duplicate', action: () => run(duplicateSelected) },
+    { label: 'Copy', action: () => run(copySelected) },
+    { label: 'Paste', action: () => run(pasteBlocks) },
     { label: 'Delete', action: () => run(deleteSelected), danger: true },
     { label: 'Copy style', action: () => run(copyStyle) },
     { label: 'Paste style', action: () => run(pasteStyle) },
+  ]
+  if (canGroup) {
+    items.push({ label: 'Group', action: () => run(groupSelected) })
+  }
+  if (canUngroup) {
+    items.push({ label: 'Ungroup', action: () => run(ungroupSelected) })
+  }
+  items.push(
     { label: 'Bring forward', action: () => run(bringForward) },
     { label: 'Bring to front', action: () => run(bringToFront) },
     { label: 'Send backward', action: () => run(sendBackward) },
@@ -72,10 +98,10 @@ export function BlockContextMenu({ x, y, onClose }: Props) {
         else onClose()
       },
     },
-  ]
+  )
 
   const left = Math.min(x, typeof window !== 'undefined' ? window.innerWidth - 180 : x)
-  const top = Math.min(y, typeof window !== 'undefined' ? window.innerHeight - 320 : y)
+  const top = Math.min(y, typeof window !== 'undefined' ? window.innerHeight - 380 : y)
 
   return (
     <div

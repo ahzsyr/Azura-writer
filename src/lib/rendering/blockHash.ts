@@ -7,6 +7,10 @@ export type BlockHashLayout = {
   orientation: string
   customPage?: { widthPt: number; heightPt: number } | null
   margins?: unknown
+  /** Explicit typography — also embedded in block.style, duplicated for safety. */
+  fontSize?: number
+  letterSpacing?: number
+  lineSpacing?: number
 }
 
 /**
@@ -32,8 +36,7 @@ export function hashBlock(block: WriterBlock, layout: BlockHashLayout): string {
     'imageWidthPt' in block ? block.imageWidthPt : null,
     'imageNaturalWidth' in block ? block.imageNaturalWidth : null,
     'imageNaturalHeight' in block ? block.imageNaturalHeight : null,
-    // Block geometry
-    JSON.stringify(block.blockTransform),
+    // blockTransform excluded — applied at ink-group level, patched on fragment cache hit
     // Style, motion, effects
     JSON.stringify(block.style),
     JSON.stringify(block.writingMotion),
@@ -47,6 +50,9 @@ export function hashBlock(block: WriterBlock, layout: BlockHashLayout): string {
     layout.orientation,
     JSON.stringify(layout.customPage ?? null),
     JSON.stringify(layout.margins ?? null),
+    layout.fontSize ?? null,
+    layout.letterSpacing ?? null,
+    layout.lineSpacing ?? null,
   ]
   return parts.join('|')
 }

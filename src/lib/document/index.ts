@@ -149,6 +149,8 @@ type WriterBlockBase = {
   zIndex: number
   /** Optional per-block writer attribution (inherits book default when set at creation). */
   writer?: string
+  /** When set, blocks with the same groupId move/transform together as a group. */
+  groupId?: string | null
 }
 
 export type WriterTextBlock = WriterBlockBase & {
@@ -859,6 +861,7 @@ export function cloneBlock(
     visible: source.visible,
     zIndex: source.zIndex + (offset ? 1 : 0),
     writer: source.writer,
+    groupId: source.groupId ?? null,
   }
   if (source.type === 'date') {
     return {
@@ -937,6 +940,7 @@ export function migrateThinBlock(
     visible: raw.visible !== false,
     zIndex: typeof raw.zIndex === 'number' ? raw.zIndex : zIndex,
     writer,
+    groupId: typeof raw.groupId === 'string' ? raw.groupId : null,
   }
   if (type === 'date') {
     return {

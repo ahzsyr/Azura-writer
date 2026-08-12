@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -67,6 +67,8 @@ export function SectionPanel() {
   const updateDateBlock = useEditorStore((s) => s.updateDateBlock)
   const updateSignatureBlock = useEditorStore((s) => s.updateSignatureBlock)
   const signatureImageRef = useRef<HTMLInputElement>(null)
+  const [signatureFileKey, setSignatureFileKey] = useState(0)
+  const [importFileKey, setImportFileKey] = useState(0)
   const saveMotionProfile = useEditorStore((s) => s.saveMotionProfile)
   const loadMotionProfile = useEditorStore((s) => s.loadMotionProfile)
   const saveCustomStyle = useEditorStore((s) => s.saveCustomStyle)
@@ -279,11 +281,11 @@ export function SectionPanel() {
                             ...guidePrefs.safeArea,
                             mode: 'custom',
                             insetPt: {
-                              top: (guidePrefs.safeArea.insetPt?.top ?? 0) as any,
-                              right: (guidePrefs.safeArea.insetPt?.right ?? 0) as any,
-                              bottom: (guidePrefs.safeArea.insetPt?.bottom ?? 0) as any,
-                              left: (guidePrefs.safeArea.insetPt?.left ?? 0) as any,
-                              [side]: n as any,
+                              top: pt(Number(guidePrefs.safeArea.insetPt?.top ?? 0)),
+                              right: pt(Number(guidePrefs.safeArea.insetPt?.right ?? 0)),
+                              bottom: pt(Number(guidePrefs.safeArea.insetPt?.bottom ?? 0)),
+                              left: pt(Number(guidePrefs.safeArea.insetPt?.left ?? 0)),
+                              [side]: pt(n),
                             },
                           })
                         }}
@@ -319,7 +321,7 @@ export function SectionPanel() {
           <Label className="text-xs">Document name</Label>
           <input
             className="w-full rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm"
-            value={doc.docName}
+            value={doc.docName ?? ''}
             onChange={(e) => setDocName(e.target.value)}
           />
         </div>
@@ -345,7 +347,7 @@ export function SectionPanel() {
         <textarea
           dir={dir}
           lang={dir === 'rtl' ? 'ar' : 'en'}
-          value={doc.text}
+          value={doc.text ?? ''}
           onChange={(e) => setText(e.target.value)}
           rows={10}
           spellCheck={false}
@@ -399,6 +401,7 @@ export function SectionPanel() {
             Clear
           </Button>
           <input
+            key={importFileKey}
             ref={fileRef}
             type="file"
             accept=".txt,text/plain"
@@ -407,7 +410,7 @@ export function SectionPanel() {
               const f = e.target.files?.[0]
               if (!f) return
               setText(await f.text())
-              e.target.value = ''
+              setImportFileKey((k) => k + 1)
             }}
           />
         </div>
@@ -452,13 +455,13 @@ export function SectionPanel() {
                   for ink handwriting.
                 </p>
                 <input
+                  key={signatureFileKey}
                   ref={signatureImageRef}
                   type="file"
                   accept="image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg"
                   className="hidden"
                   onChange={async (e) => {
                     const file = e.target.files?.[0]
-                    e.target.value = ''
                     if (!file) return
                     try {
                       const { loadSignatureImageFile } = await import(
@@ -473,8 +476,19 @@ export function SectionPanel() {
                           ? err.message
                           : 'Could not load signature image',
                       )
+                    } finally {
+                      setSignatureFileKey((k) => k + 1)
                     }
                   }}
+                />
+                <Label className="text-xs">Typed name</Label>
+                <input
+                  className="w-full rounded border border-stone-300 px-2 py-1.5 text-sm"
+                  value={active.text ?? ''}
+                  onChange={(e) =>
+                    updateSignatureBlock(active.id, { text: e.target.value })
+                  }
+                  placeholder="Signature"
                 />
                 <div className="flex flex-wrap gap-1.5">
                   <Button
@@ -537,14 +551,14 @@ export function SectionPanel() {
               <input
                 type="date"
                 className="w-full rounded border border-stone-300 px-2 py-1.5 text-sm"
-                value={active.date}
+                value={active.date ?? ''}
                 onChange={(e) =>
                   updateDateBlock(active.id, { date: e.target.value, dateSource: 'fixed' })
                 }
               />
               <Label className="text-xs">Format</Label>
               <Select
-                value={active.format}
+                value={active.format ?? 'DD MMMM YYYY'}
                 onValueChange={(v) =>
                   updateDateBlock(active.id, {
                     format: v as import('@/lib/document').DateFormat,
@@ -625,7 +639,7 @@ export function SectionPanel() {
                         ? 'border-white/30 bg-white/10 text-white'
                         : 'border-stone-300'
                     }`}
-                    value={p.name}
+                    value={p.name ?? ''}
                     onChange={(e) => renamePage(p.id, e.target.value)}
                     aria-label="Rename page"
                   />
@@ -778,7 +792,7 @@ export function SectionPanel() {
           <Label>{marks.enabled ? 'Letter color' : 'Ink color'}</Label>
           <input
             type="color"
-            value={doc.layout.inkColor as string}
+            value={(doc.layout.inkColor as string) || '#1c1917'}
             onChange={(e) => setLayout({ inkColor: color(e.target.value) })}
             className="h-9 w-full cursor-pointer rounded border border-stone-300"
           />
@@ -800,7 +814,7 @@ export function SectionPanel() {
                 <Label>Diacritic color</Label>
                 <input
                   type="color"
-                  value={marks.color as string}
+                  value={(marks.color as string) || '#1c1917'}
                   onChange={(e) => setMarks({ color: color(e.target.value) })}
                   className="h-9 w-full cursor-pointer rounded border border-stone-300"
                 />
@@ -893,6 +907,23 @@ export function SectionPanel() {
             <ControlSlider label="Speed" value={animation.speed} min={0.25} max={3} step={0.05} display={`${animation.speed.toFixed(2)}×`} onChange={(v) => setAnimation({ speed: v })} />
             <label className="flex items-center justify-between text-xs"><span>Pause between lines</span><Switch checked={animation.pauseBetweenLines} onCheckedChange={(v) => setAnimation({ pauseBetweenLines: v })} /></label>
             <label className="flex items-center justify-between text-xs"><span>Natural pauses</span><Switch checked={animation.naturalPauses} onCheckedChange={(v) => setAnimation({ naturalPauses: v })} /></label>
+            <div className="space-y-1">
+              <Label className="text-xs">Harakat order</Label>
+              <Select
+                value={animation.diacriticMode ?? 'afterLetters'}
+                onValueChange={(v) =>
+                  setAnimation({ diacriticMode: v as 'afterLetters' | 'withCharacter' })
+                }
+              >
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="afterLetters">Diacritic order (letters first)</SelectItem>
+                  <SelectItem value="withCharacter">Character order (with letters)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <ControlSlider label="Harakat delay" value={animation.diacriticDelay ?? 0.3} min={0} max={1} step={0.05} display={`${(animation.diacriticDelay ?? 0.3).toFixed(2)}`} onChange={(v) => setAnimation({ diacriticDelay: v })} onCommit={(v) => setAnimation({ diacriticDelay: v })} />
             <ControlSlider label="Letter delay" value={animation.letterDelay ?? 0} min={0} max={2} step={0.05} display={`${(animation.letterDelay ?? 0).toFixed(2)}`} onChange={(v) => setAnimation({ letterDelay: v })} onCommit={(v) => setAnimation({ letterDelay: v })} />
             <ControlSlider label="Word pause" value={animation.wordPause ?? 1} min={0.2} max={4} step={0.1} display={`${(animation.wordPause ?? 1).toFixed(1)}×`} onChange={(v) => setAnimation({ wordPause: v })} onCommit={(v) => setAnimation({ wordPause: v })} />

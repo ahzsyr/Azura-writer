@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { ptToMm } from '@/lib/units'
+import { pt, ptToMm } from '@/lib/units'
 
 type Orientation = 'horizontal' | 'vertical'
 
@@ -16,7 +16,7 @@ type Props = {
 }
 
 /** Choose a tick step so we have ~4–10 major ticks visible. */
-function chooseMajorStep(pagePt: number, zoom: number, px: number): number {
+function chooseMajorStep(pagePt: number, zoom: number): number {
   const ptPerPx = pagePt / (pagePt * zoom)
   // Target ~60px between labels
   const targetPt = 60 * ptPerPx
@@ -26,8 +26,8 @@ function chooseMajorStep(pagePt: number, zoom: number, px: number): number {
 
 type Tick = { posPx: number; label?: string }
 
-function buildTicks(pagePt: number, zoom: number, px: number): Tick[] {
-  const major = chooseMajorStep(pagePt, zoom, px)
+function buildTicks(pagePt: number, zoom: number): Tick[] {
+  const major = chooseMajorStep(pagePt, zoom)
   const minor = major / 3
 
   const ticks: Tick[] = []
@@ -36,7 +36,7 @@ function buildTicks(pagePt: number, zoom: number, px: number): Tick[] {
     const isMajor = Math.abs(v % major) < 0.001
     ticks.push({
       posPx,
-      label: isMajor ? `${Math.round(ptToMm(v as any))}` : undefined,
+      label: isMajor ? `${Math.round(ptToMm(pt(v)))}` : undefined,
     })
   }
   return ticks
@@ -52,8 +52,8 @@ export function RulerStrip({
   const totalPx = pagePt * zoom
 
   const ticks = useMemo(
-    () => buildTicks(pagePt, zoom, totalPx),
-    [pagePt, zoom, totalPx],
+    () => buildTicks(pagePt, zoom),
+    [pagePt, zoom],
   )
 
   const isH = orientation === 'horizontal'

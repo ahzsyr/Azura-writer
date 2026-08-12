@@ -314,6 +314,14 @@ async function buildBlockInk(
   }
 }
 
+function resolveInkGroupTransform(block: WriterBlock): SceneInkGroup['blockTransform'] {
+  if (isImageSignature(block)) {
+    const motion = imageGroupMotionFromConfig(block.writingMotion)
+    return applyImageGroupMotion(block.blockTransform, motion)
+  }
+  return { ...block.blockTransform }
+}
+
 function pushInkGroupFromBuild(
   ink: Awaited<ReturnType<typeof buildBlockInk>>,
   block: WriterBlock,
@@ -545,6 +553,9 @@ export async function buildDocumentScene(
         orientation: doc.orientation,
         customPage: doc.customPage,
         margins: doc.layout.margins,
+        fontSize: block.style.fontSize as number,
+        letterSpacing: block.style.letterSpacing as number,
+        lineSpacing: block.style.lineSpacing,
       }
       const contentHash = hashBlock(block, blockLayout)
       const cached = blockFragmentCache.get(block.id)
@@ -553,7 +564,10 @@ export async function buildDocumentScene(
         Object.assign(mergedMaterials, cached.materials)
         mergedInk.push(...cached.ink)
         mergedFilters.push(...cached.filters)
-        inkGroups.push(cached.inkGroup)
+        inkGroups.push({
+          ...cached.inkGroup,
+          blockTransform: resolveInkGroupTransform(block),
+        })
         glyphCount += cached.glyphCount
         if (isActive) {
           strokeWidth = cached.strokeWidth

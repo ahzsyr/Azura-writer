@@ -5,7 +5,6 @@ import { Label, Separator } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
 import { getPenPreset } from '@/lib/pens/registry'
 import { color, opacity, pt } from '@/lib/units'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageSizeControls } from '@/components/shell/PageSizeControls'
 
 export function Controls() {

@@ -1,15 +1,26 @@
 /**
  * Shared writing-order glyph reveal for Preview Write animation and video export.
- * Layout stores glyphs in visual LTR; Arabic handwriting reveals RTL within lines.
  *
- * All ink glyphs soft-fade with a writing-direction wipe.
- * Schedule uses geometry (line breaks, gaps, width) for more natural timing.
+ * Layout stores glyphs in visual LTR (`data-glyph-index` rises left→right).
+ * Write animation reorders by `data-write-dir`:
+ * - LTR: left→right within each line
+ * - RTL: right→left within each line (reverse letter units)
+ * Lines always go top→bottom. Index (not motion-offset x) drives order so
+ * handwriting motion cannot scramble the sequence.
+ *
+ * Diacritic modes:
+ * - afterLetters (default): all base glyphs first, then all harakat
+ * - withCharacter: each mark stays with its base letter unit
+ *
+ * Schedule still uses geometry (line breaks, gaps, width) for natural timing.
  */
 
 import { createRng } from '@/lib/random/RNG'
 
 export type WriteDir = 'rtl' | 'ltr'
 export type GlyphRole = 'letter' | 'diacritic' | 'punctuation' | 'other'
+/** How harakat are ordered relative to base letters in the Write animation. */
+export type DiacriticMode = 'afterLetters' | 'withCharacter'
 
 export type GlyphRevealMeta = {
   x: number
@@ -19,15 +30,20 @@ export type GlyphRevealMeta = {
   role?: GlyphRole
 }
 
-const LINE_TOL = 6
+const LINE_TOL = 18
 /** Gap in pt (data-x space) that counts as a word break. */
 const WORD_GAP = 14
-/**
- * Spatial tolerance (pt) for clustering a diacritic to its preceding base
- * letter. Marks whose centroid lands within this distance are pinned to follow
- * the preceding non-diacritic rather than sorting purely by x/y.
- */
-const DIACRITIC_CLUSTER_TOL = 4
+
+type GlyphEntry = {
+  el: SVGElement
+  blockOrd: number
+  dir: WriteDir
+  x: number
+  y: number
+  idx: number
+  line: number
+  role: GlyphRole | undefined
+}
 
 function readRole(el: SVGElement): GlyphRole | undefined {
   const v = el.getAttribute('data-role')
@@ -36,30 +52,140 @@ function readRole(el: SVGElement): GlyphRole | undefined {
   return undefined
 }
 
+function isDiacritic(role: GlyphRole | undefined): boolean {
+  return role === 'diacritic'
+}
+
+/**
+ * Group a visual-LTR index-sorted line into base+mark units.
+ * Contiguous diacritics after a base stay with that base.
+ * Leading orphan diacritics form their own unit.
+ */
+function buildLetterUnits(line: GlyphEntry[]): GlyphEntry[][] {
+  const units: GlyphEntry[][] = []
+  let i = 0
+  while (i < line.length) {
+    const el = line[i]!
+    if (isDiacritic(el.role)) {
+      units.push([el])
+      i++
+      continue
+    }
+    const unit: GlyphEntry[] = [el]
+    i++
+    while (i < line.length && isDiacritic(line[i]!.role)) {
+      unit.push(line[i]!)
+      i++
+    }
+    units.push(unit)
+  }
+  return units
+}
+
+/**
+ * Split block glyphs into lines (top→bottom).
+ * Prefer layout `data-line-index` (immune to motion/diacritic y).
+ * Fallback: consecutive base-glyph y jumps only (never diacritic y).
+ */
+function splitIntoLines(block: GlyphEntry[]): GlyphEntry[][] {
+  if (!block.length) return []
+  const sorted = [...block].sort((a, b) => a.idx - b.idx)
+
+  const hasLineAttr = sorted.some((e) => e.el.hasAttribute('data-line-index'))
+  if (hasLineAttr) {
+    const byLine = new Map<number, GlyphEntry[]>()
+    for (const e of sorted) {
+      const list = byLine.get(e.line)
+      if (list) list.push(e)
+      else byLine.set(e.line, [e])
+    }
+    return [...byLine.keys()]
+      .sort((a, b) => a - b)
+      .map((k) => byLine.get(k)!)
+  }
+
+  // Fallback for older markup without data-line-index
+  const lines: GlyphEntry[][] = []
+  let current: GlyphEntry[] = []
+  let prevBaseY: number | null = null
+  for (const e of sorted) {
+    if (isDiacritic(e.role)) {
+      if (!current.length) {
+        current = [e]
+      } else {
+        current.push(e)
+      }
+      continue
+    }
+    if (!current.length || prevBaseY === null) {
+      current = [e]
+      prevBaseY = e.y
+      continue
+    }
+    if (Math.abs(e.y - prevBaseY) > LINE_TOL) {
+      lines.push(current)
+      current = [e]
+      prevBaseY = e.y
+    } else {
+      current.push(e)
+      prevBaseY = e.y
+    }
+  }
+  if (current.length) lines.push(current)
+  return lines
+}
+
+/**
+ * Order one block for Write: lines top→bottom; within each line, LTR or RTL
+ * by reversing letter units for RTL (visual LTR indices → handwriting RTL).
+ */
+function orderBlockForWriting(block: GlyphEntry[]): GlyphEntry[] {
+  const dir = block[0]?.dir ?? 'rtl'
+  const out: GlyphEntry[] = []
+  for (const line of splitIntoLines(block)) {
+    const units = buildLetterUnits(line)
+    if (dir === 'rtl') units.reverse()
+    for (const unit of units) out.push(...unit)
+  }
+  return out
+}
+
+/** Preserve writing order of bases, then marks, within each block. */
+function reorderAfterLetters(writingOrder: GlyphEntry[]): GlyphEntry[] {
+  const byBlock = new Map<number, GlyphEntry[]>()
+  for (const e of writingOrder) {
+    const list = byBlock.get(e.blockOrd)
+    if (list) list.push(e)
+    else byBlock.set(e.blockOrd, [e])
+  }
+  const out: GlyphEntry[] = []
+  const blockOrds = [...byBlock.keys()].sort((a, b) => a - b)
+  for (const ord of blockOrds) {
+    const block = byBlock.get(ord)!
+    const bases = block.filter((e) => !isDiacritic(e.role))
+    const marks = block.filter((e) => isDiacritic(e.role))
+    out.push(...bases, ...marks)
+  }
+  return out
+}
+
 export function collectGlyphs(
   host: ParentNode,
   fallbackDir: WriteDir = 'rtl',
+  diacriticMode: DiacriticMode = 'afterLetters',
 ): SVGElement[] {
   const nodes = host.querySelectorAll('[data-ink-glyph="1"], .ink-glyph')
-  type Entry = {
-    el: SVGElement
-    blockOrd: number
-    dir: WriteDir
-    x: number
-    y: number
-    idx: number
-    role: GlyphRole | undefined
-  }
   const blockOrder = new Map<string, number>()
   let nextBlock = 0
 
-  const entries: Entry[] = []
+  const entries: GlyphEntry[] = []
   for (const node of Array.from(nodes)) {
     const el = node as SVGElement
     const idx = Number(el.getAttribute('data-glyph-index'))
     if (!Number.isFinite(idx) || idx < 0) continue
     const x = Number(el.getAttribute('data-x'))
     const y = Number(el.getAttribute('data-y'))
+    const lineRaw = Number(el.getAttribute('data-line-index'))
     const group = el.closest('[data-block-id]') as Element | null
     const blockId = group?.getAttribute('data-block-id') ?? '__default__'
     const writeDirAttr = group?.getAttribute('data-write-dir')
@@ -73,66 +199,31 @@ export function collectGlyphs(
       x: Number.isFinite(x) ? x : 0,
       y: Number.isFinite(y) ? y : 0,
       idx,
+      line: Number.isFinite(lineRaw) && lineRaw >= 0 ? Math.floor(lineRaw) : 0,
       role: readRole(el),
     })
   }
 
-  entries.sort((a, b) => {
-    if (a.blockOrd !== b.blockOrd) return a.blockOrd - b.blockOrd
-    if (Math.abs(a.y - b.y) > LINE_TOL) return a.y - b.y
-    const xDir = a.dir === 'rtl' ? -1 : 1
-    if (a.x !== b.x) return (a.x - b.x) * xDir
-    return a.idx - b.idx
-  })
-
-  // Post-sort: ensure each diacritic immediately follows its spatially-close
-  // base letter. Marks can sort before their base in RTL (higher x = earlier),
-  // so we search both backward and forward for the cluster base.
-  for (let i = 0; i < entries.length; i++) {
-    if (entries[i]!.role !== 'diacritic') continue
-    const mark = entries[i]!
-
-    // Prefer a preceding non-diacritic (backward search); fall back to
-    // a following one (forward). Skip intervening diacritics.
-    let baseIdx = -1
-    for (let j = i - 1; j >= 0; j--) {
-      const cand = entries[j]!
-      if (cand.role === 'diacritic') continue
-      if (
-        Math.abs(mark.x - cand.x) <= DIACRITIC_CLUSTER_TOL &&
-        Math.abs(mark.y - cand.y) <= DIACRITIC_CLUSTER_TOL
-      ) {
-        baseIdx = j
-      }
-      break // stop at first non-diacritic found backward
-    }
-    if (baseIdx === -1) {
-      for (let j = i + 1; j < entries.length; j++) {
-        const cand = entries[j]!
-        if (cand.role === 'diacritic') continue
-        if (
-          Math.abs(mark.x - cand.x) <= DIACRITIC_CLUSTER_TOL &&
-          Math.abs(mark.y - cand.y) <= DIACRITIC_CLUSTER_TOL
-        ) {
-          baseIdx = j
-        }
-        break // stop at first non-diacritic found forward
-      }
-    }
-
-    if (baseIdx < 0) continue
-
-    // Remove mark and reinsert immediately after the base. After removal,
-    // indices above i shift down by one, so adjust baseIdx accordingly.
-    entries.splice(i, 1)
-    const adjustedBase = baseIdx > i ? baseIdx - 1 : baseIdx
-    entries.splice(adjustedBase + 1, 0, mark)
-    // If the mark moved backward (was after base), the entry now at position i
-    // is different — step back to re-examine it.
-    if (adjustedBase + 1 < i) i--
+  // Group by block document order, then apply writing-direction order per block.
+  const byBlock = new Map<number, GlyphEntry[]>()
+  for (const e of entries) {
+    const list = byBlock.get(e.blockOrd)
+    if (list) list.push(e)
+    else byBlock.set(e.blockOrd, [e])
   }
 
-  return entries.map((e) => e.el)
+  const writingOrder: GlyphEntry[] = []
+  const blockOrds = [...byBlock.keys()].sort((a, b) => a - b)
+  for (const ord of blockOrds) {
+    writingOrder.push(...orderBlockForWriting(byBlock.get(ord)!))
+  }
+
+  const ordered =
+    diacriticMode === 'withCharacter'
+      ? writingOrder
+      : reorderAfterLetters(writingOrder)
+
+  return ordered.map((e) => e.el)
 }
 
 /** Geometry metadata in the same order as `collectGlyphs`. */
@@ -176,8 +267,8 @@ function clearRevealStyles(el: SVGElement): void {
  * `count` may be fractional (soft progress between glyphs).
  * When animating=false, clears reveal styling (fully visible).
  *
- * Uses an eased opacity curve so letters snap in quickly rather than
- * slowly fading — more "pen writing" than "gradual appearance".
+ * Direction wipe carries the writing motion; opacity tracks the same
+ * progress so letters appear as ink is drawn (no pop-in).
  */
 export function applyReveal(
   glyphs: SVGElement[],
@@ -191,51 +282,37 @@ export function applyReveal(
     }
 
     const progress = Math.max(0, Math.min(1, count - i))
-    // Steeper S-curve: slow start, fast middle, hold end
-    // Raises opacity faster once the glyph starts appearing
-    const eased = progress < 0.25
-      ? 0
-      : progress < 0.75
-        ? (progress - 0.25) * 2.0   // 0 → 1 across the 0.25–0.75 range
-        : 1
 
-    el.setAttribute('data-shown', progress > 0.15 ? '1' : '0')
-    el.style.setProperty('opacity', String(Math.min(1, eased)), 'important')
+    if (progress <= 0) {
+      el.setAttribute('data-shown', '0')
+      el.style.setProperty('opacity', '0', 'important')
+      const dir = writeDirOf(el)
+      const clip = dir === 'rtl' ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)'
+      el.style.setProperty('clip-path', clip, 'important')
+      return
+    }
+    if (progress >= 1) {
+      el.setAttribute('data-shown', '1')
+      el.style.setProperty('opacity', '1', 'important')
+      el.style.removeProperty('clip-path')
+      return
+    }
 
-    const hiddenPct = ((1 - progress) * 100).toFixed(2)
+    // Smoothstep wipe — eases in/out so the leading edge doesn't stutter
+    const wipe = progress * progress * (3 - 2 * progress)
+    el.setAttribute('data-shown', '1')
+    // Opacity leads the wipe slightly so stroke feels present while drawing
+    const opacity = Math.min(1, 0.2 + wipe * 0.8)
+    el.style.setProperty('opacity', String(opacity), 'important')
+
+    const hiddenPct = ((1 - wipe) * 100).toFixed(3)
     const dir = writeDirOf(el)
-    // Writing-direction wipe: RTL right→left, LTR left→right
     const clip =
       dir === 'rtl'
         ? `inset(0 0 0 ${hiddenPct}%)`
         : `inset(0 ${hiddenPct}% 0 0)`
     el.style.setProperty('clip-path', clip, 'important')
   })
-}
-
-/**
- * Returns the page-coordinate (pt) position of the glyph currently being
- * written — for rendering a pen-cursor overlay in Preview.
- * Returns null when not animating or count is out of range.
- */
-export function getPenPosition(
-  glyphs: SVGElement[],
-  count: number,
-): { x: number; y: number } | null {
-  if (!glyphs.length || count <= 0) return null
-  const idx = Math.min(Math.floor(count), glyphs.length - 1)
-  const el = glyphs[idx]
-  if (!el) return null
-  const x = Number(el.getAttribute('data-x'))
-  const y = Number(el.getAttribute('data-y'))
-  const w = Number(el.getAttribute('data-w'))
-  const dir = writeDirOf(el)
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
-  const progress = Math.max(0, Math.min(1, count - idx))
-  // Cursor is at the leading edge of the current glyph
-  const gw = Number.isFinite(w) && w > 0 ? w : 10
-  const cx = dir === 'rtl' ? x + gw - gw * progress : x + gw * progress
-  return { x: cx, y }
 }
 
 export type RevealScheduleOptions = {
@@ -291,11 +368,11 @@ export type RevealSchedule = {
 
 /**
  * Deterministic per-glyph reveal times matching Preview Write timing.
- * baseDelay = 48 / max(0.25, speed) ms per glyph, then geometry + jitter.
+ * baseDelay = 72 / max(0.25, speed) ms per glyph, then geometry + mild jitter.
  */
 export function buildRevealSchedule(options: RevealScheduleOptions): RevealSchedule {
   const glyphCount = Math.max(0, Math.floor(options.glyphCount))
-  const baseDelayMs = 48 / Math.max(0.25, options.speed)
+  const baseDelayMs = 72 / Math.max(0.25, options.speed)
   const diacriticDelayFrac = Math.max(0, Math.min(1, options.diacriticDelay ?? 0.3))
   const letterDelayFrac = Math.max(0, Math.min(2, options.letterDelay ?? 0))
   const wordPauseMult = Math.max(0.1, options.wordPause ?? 1)
@@ -363,26 +440,26 @@ export function buildRevealSchedule(options: RevealScheduleOptions): RevealSched
     let widthFactor = 1
     if (g) {
       const nw = (g.w - minW) / Math.max(1e-6, maxW - minW)
-      widthFactor = 0.7 + 0.8 * Math.max(0, Math.min(1, nw))
+      widthFactor = 0.75 + 0.7 * Math.max(0, Math.min(1, nw))
     }
 
-    // Mild always-on cadence jitter (handwriting never metronomic).
-    const baseJitter = 0.75 + rng.next() * 0.6
+    // Mild cadence jitter — keep narrow so motion stays fluid (not stop-start).
+    const baseJitter = 0.9 + rng.next() * 0.25
     // Extra natural variation (micro-rhythm like breathing).
     const variation = naturalVariation > 0
-      ? 1 + rng.next() * naturalVariation * 0.5 - naturalVariation * 0.25
+      ? 1 + rng.next() * naturalVariation * 0.35 - naturalVariation * 0.175
       : 1
     t += baseDelayMs * widthFactor * baseJitter * accelFactor * variation
 
-    if (options.naturalPauses && rng.next() < 0.055) {
-      t += baseDelayMs * (2.2 + rng.next() * 1.8)
+    if (options.naturalPauses && rng.next() < 0.035) {
+      t += baseDelayMs * (1.4 + rng.next() * 1.1)
     }
 
     if (prev && g) {
       if (options.pauseBetweenLines && Math.abs(g.y - prev.y) > LINE_TOL) {
-        t += baseDelayMs * 5 * linePauseMult
+        t += baseDelayMs * 4.2 * linePauseMult
       } else if (Math.abs(g.x - prev.x) > WORD_GAP) {
-        t += baseDelayMs * (0.85 + rng.next() * 0.6) * wordPauseMult
+        t += baseDelayMs * (0.55 + rng.next() * 0.35) * wordPauseMult
       }
     }
 
@@ -430,17 +507,23 @@ export function scaleRevealSchedule(
 /**
  * How many glyphs should be visible at timeMs.
  * Returns a float so glyphs can soft-fade between slots.
+ * Fractional progress is smoothstep-eased for fluid wipe motion.
  */
 export function revealedCountAtTime(schedule: RevealSchedule, timeMs: number): number {
   const { revealAtMs, baseDelayMs } = schedule
   if (!revealAtMs.length) return 0
 
+  const smoothstep = (x: number) => {
+    const t = Math.max(0, Math.min(1, x))
+    return t * t * (3 - 2 * t)
+  }
+
   const firstAt = revealAtMs[0]!
   if (timeMs < firstAt) {
-    const fadeIn = baseDelayMs * 1.5
+    const fadeIn = baseDelayMs * 2
     const start = firstAt - fadeIn
     if (timeMs <= start) return 0
-    return Math.max(0, Math.min(1, (timeMs - start) / Math.max(1, firstAt - start)))
+    return smoothstep((timeMs - start) / Math.max(1, firstAt - start))
   }
 
   let lo = 0
@@ -455,6 +538,6 @@ export function revealedCountAtTime(schedule: RevealSchedule, timeMs: number): n
 
   const t0 = revealAtMs[lo - 1]!
   const t1 = revealAtMs[lo]!
-  const frac = (timeMs - t0) / Math.max(1, t1 - t0)
-  return lo + Math.max(0, Math.min(1, frac))
+  const frac = smoothstep((timeMs - t0) / Math.max(1, t1 - t0))
+  return lo + frac
 }

@@ -196,7 +196,11 @@ function buildGroupPaths(
         (g.bounds.y as number) + (g.bounds.height as number) / 2
       const gw = Math.max(1, g.bounds.width as number)
       const role = (g.kind === 'glyph' && g.role) ? g.role : 'letter'
-      const dataAttr = `data-glyph-index="${di}" data-role="${role}" data-ink-glyph="1" data-x="${cx.toFixed(2)}" data-y="${cy.toFixed(2)}" data-w="${gw.toFixed(2)}" class="ink-glyph"`
+      const lineIdx =
+        g.kind === 'glyph' && typeof g.lineIndex === 'number' && Number.isFinite(g.lineIndex)
+          ? Math.max(0, Math.floor(g.lineIndex))
+          : 0
+      const dataAttr = `data-glyph-index="${di}" data-line-index="${lineIdx}" data-role="${role}" data-ink-glyph="1" data-x="${cx.toFixed(2)}" data-y="${cy.toFixed(2)}" data-w="${gw.toFixed(2)}" class="ink-glyph"`
       if (style.nibType === 'calligraphy') {
         const angle = (style.angleDeg * Math.PI) / 180
         const ox = Math.cos(angle) * style.strokeWidth * 0.35
@@ -211,7 +215,7 @@ function buildGroupPaths(
     .join('\n')
 }
 
-function groupTransform(
+export function groupTransform(
   bt: { xPt: number; yPt: number; scale: number; rotationDeg: number },
   bounds: { x: number; y: number; width: number; height: number },
 ): string {
@@ -227,6 +231,107 @@ function groupTransform(
   ].join(' ')
 }
 
+/** CSS transform for HTML overlay chrome — pivot is relative to the bounds box origin. */
+export function groupTransformCss(
+  bt: { xPt: number; yPt: number; scale: number; rotationDeg: number },
+  bounds: { x: number; y: number; width: number; height: number },
+): string {
+  const ox = bounds.width / 2
+  const oy = bounds.height / 2
+  const angle = bt.rotationDeg ?? 0
+  return [
+    `translate(${bt.xPt}px, ${bt.yPt}px)`,
+    `translate(${ox}px, ${oy}px)`,
+    `rotate(${angle}deg)`,
+    `scale(${bt.scale})`,
+    `translate(${-ox}px, ${-oy}px)`,
+  ].join(' ')
+}
+
+/** Keep SVG ink groups aligned with the selection chrome during live transform edits. */
+function findInkGroup(host: HTMLElement, blockId: string): SVGGElement | null {
+  const scoped =
+    (host.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) as SVGGElement | null) ??
+    (host.querySelector(`#ink-${CSS.escape(blockId)}`) as SVGGElement | null)
+  if (scoped) return scoped
+  if (typeof document !== 'undefined') {
+    return document.getElementById(`ink-${blockId}`) as SVGGElement | null
+  }
+  return null
+}
+
+/**
+ * Apply the SAME CSS transform model as the HTML selection chrome.
+ * SVG presentation `transform` attributes use a different pivot space than
+ * absolutely-positioned overlay divs — CSS `transform-box: fill-box` makes
+ * the ink group behave like the overlay (origin at ink top-left).
+ */
+export function syncInkGroupTransforms(
+  host: HTMLElement,
+  blocks: Array<{ id: string; blockTransform: { xPt: number; yPt: number; scale: number; rotationDeg: number } }>,
+  boundsMap: Record<string, { x: number; y: number; width: number; height: number }>,
+  fallbackBounds: { x: number; y: number; width: number; height: number },
+): void {
+  const applyCss = (el: SVGGElement, bt: { xPt: number; yPt: number; scale: number; rotationDeg: number }, bounds: { x: number; y: number; width: number; height: number }) => {
+    el.removeAttribute('transform')
+    el.style.transformBox = 'fill-box'
+    el.style.transformOrigin = '0 0'
+    el.style.transform = groupTransformCss(bt, bounds)
+  }
+
+  for (const block of blocks) {
+    const el = findInkGroup(host, block.id)
+    if (!el) continue
+    const bounds = boundsMap[block.id] ?? fallbackBounds
+    applyCss(el, block.blockTransform, bounds)
+  }
+  const legacy = host.querySelector('#ink[data-editor-block="true"]') as SVGGElement | null
+  if (legacy && blocks.length === 1) {
+    const block = blocks[0]!
+    const bounds = boundsMap[block.id] ?? fallbackBounds
+    applyCss(legacy, block.blockTransform, bounds)
+  }
+}
+
+/** Measure untransformed ink bounds from live SVG (authoritative for chrome alignment). */
+export function measureInkGroupBounds(
+  host: HTMLElement,
+  blockIds: string[],
+): Record<string, { x: number; y: number; width: number; height: number }> {
+  const out: Record<string, { x: number; y: number; width: number; height: number }> = {}
+  for (const id of blockIds) {
+    const el = findInkGroup(host, id)
+    if (!el) continue
+    const prevAttr = el.getAttribute('transform')
+    const prevStyle = el.style.transform
+    const prevBox = el.style.transformBox
+    const prevOrigin = el.style.transformOrigin
+    el.removeAttribute('transform')
+    el.style.transform = 'none'
+    el.style.transformBox = ''
+    el.style.transformOrigin = ''
+    try {
+      const bb = el.getBBox()
+      if (Number.isFinite(bb.x) && bb.width > 0 && bb.height > 0) {
+        out[id] = {
+          x: bb.x,
+          y: bb.y,
+          width: Math.max(24, bb.width),
+          height: Math.max(16, bb.height),
+        }
+      }
+    } catch {
+      /* element not rendered yet */
+    }
+    if (prevAttr != null) el.setAttribute('transform', prevAttr)
+    else el.removeAttribute('transform')
+    el.style.transform = prevStyle
+    el.style.transformBox = prevBox
+    el.style.transformOrigin = prevOrigin
+  }
+  return out
+}
+
 function buildInk(scene: DocumentScene): string {
   const style = scene.inkStyle
   const glyphIndex = { value: 0 }
@@ -240,21 +345,7 @@ function buildInk(scene: DocumentScene): string {
       const inkTransform = groupTransform(grp.blockTransform, grp.inkBounds)
       const hasFx = grp.filterIds.length > 0
       const groupFilter = hasFx ? ` filter="url(#inkEffects-${grp.blockId})"` : ''
-      let content: string
-      if (grp.image?.href) {
-        const di = glyphIndex.value++
-        const op = Math.max(0, Math.min(1, grp.image.opacity ?? 1))
-        content = `<image href="${escapeXml(grp.image.href)}" x="0" y="0" width="${grp.image.width}" height="${grp.image.height}" preserveAspectRatio="xMidYMid meet" opacity="${op}" data-glyph-index="${di}" data-ink-glyph="1" data-ink-image="1" data-x="${(grp.image.width / 2).toFixed(2)}" data-y="${(grp.image.height / 2).toFixed(2)}" data-w="${grp.image.width.toFixed(2)}" class="ink-glyph"/>`
-      } else {
-        const groupStyle = { ...(grp.inkStyle ?? style), strokeWidth: grp.strokeWidth }
-        content = buildGroupPaths(
-          scene,
-          grp.geometryIds,
-          grp.ink,
-          groupStyle,
-          glyphIndex,
-        )
-      }
+      const content = buildInkGroupContent(scene, grp, style, glyphIndex)
       return {
         zIndex: grp.zIndex,
         markup: `<g id="ink-${grp.blockId}" data-block-id="${grp.blockId}" data-block-type="${grp.blockType}" data-write-dir="${grp.writeDir ?? 'rtl'}" data-editor-block="true" transform="${inkTransform}"${groupFilter}>${content}</g>`,
@@ -282,6 +373,52 @@ function buildInk(scene: DocumentScene): string {
   return `<g id="ink" data-editor-block="true" transform="${inkTransform}"${groupFilter}>${paths}</g>`
 }
 
+function buildInkGroupContent(
+  scene: DocumentScene,
+  grp: NonNullable<DocumentScene['inkGroups']>[number],
+  style: InkStyle,
+  glyphIndex: { value: number },
+): string {
+  if (grp.image?.href) {
+    const di = glyphIndex.value++
+    const op = Math.max(0, Math.min(1, grp.image.opacity ?? 1))
+    return `<image href="${escapeXml(grp.image.href)}" x="0" y="0" width="${grp.image.width}" height="${grp.image.height}" preserveAspectRatio="xMidYMid meet" opacity="${op}" data-glyph-index="${di}" data-line-index="0" data-ink-glyph="1" data-ink-image="1" data-x="${(grp.image.width / 2).toFixed(2)}" data-y="${(grp.image.height / 2).toFixed(2)}" data-w="${grp.image.width.toFixed(2)}" class="ink-glyph"/>`
+  }
+  const groupStyle = { ...(grp.inkStyle ?? style), strokeWidth: grp.strokeWidth }
+  return buildGroupPaths(scene, grp.geometryIds, grp.ink, groupStyle, glyphIndex)
+}
+
+function buildEditorInkLayers(scene: DocumentScene): import('@/lib/rendering/RenderContext').InkEditorLayer[] {
+  const style = scene.inkStyle
+  const groups = scene.inkGroups ?? []
+  const glyphIndex = { value: 0 }
+  // Stable document-order glyph indices (match full SVG / write animation)
+  const ordered = [...groups].sort((a, b) => {
+    const az = a.zIndex
+    const bz = b.zIndex
+    return az - bz
+  })
+  // First pass: assign indices in document order of inkGroups (not paint order)
+  const contentById = new Map<string, string>()
+  for (const grp of groups) {
+    contentById.set(grp.blockId, buildInkGroupContent(scene, grp, style, glyphIndex))
+  }
+  return ordered.map((grp) => {
+    const hasFx = grp.filterIds.length > 0
+    const groupFilter = hasFx ? ` filter="url(#inkEffects-${grp.blockId})"` : ''
+    const content = contentById.get(grp.blockId) ?? ''
+    const inner = `<g id="ink-${grp.blockId}" data-block-id="${grp.blockId}" data-block-type="${grp.blockType}" data-write-dir="${grp.writeDir ?? 'rtl'}" data-editor-block="true"${groupFilter}>${content}</g>`
+    return {
+      blockId: grp.blockId,
+      blockType: grp.blockType,
+      writeDir: (grp.writeDir ?? 'rtl') as 'rtl' | 'ltr',
+      zIndex: grp.zIndex,
+      bounds: { ...grp.inkBounds },
+      innerMarkup: inner,
+    }
+  })
+}
+
 export const SvgRenderer: Renderer = {
   id: 'svg',
   capabilities: SVG_CAPABILITIES,
@@ -290,16 +427,31 @@ export const SvgRenderer: Renderer = {
     const w = scene.meta.widthPt as number
     const h = scene.meta.heightPt as number
     const opacity = scene.meta.opacity
+    const defs = buildFilterDefs(scene)
+    const paper = buildPaper(scene)
     const markup = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <defs>${buildFilterDefs(scene)}</defs>
+  <defs>${defs}</defs>
   <g opacity="${opacity}">
-    ${buildPaper(scene)}
+    ${paper}
     ${buildInk(scene)}
   </g>
 </svg>`
+    const paperMarkup = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <defs>${defs}</defs>
+  <g opacity="${opacity}">${paper}</g>
+</svg>`
+    const inkLayers = buildEditorInkLayers(scene)
     ctx.diagnostics.record('svg', nowMs() - t0)
-    return { kind: 'svg', markup, widthPt: w, heightPt: h }
+    return {
+      kind: 'svg',
+      markup,
+      paperMarkup,
+      defsMarkup: defs,
+      inkLayers,
+      widthPt: w,
+      heightPt: h,
+    }
   },
 }
 

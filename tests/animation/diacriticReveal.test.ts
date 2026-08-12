@@ -22,12 +22,14 @@ function makeGlyphEl(attrs: {
   role?: GlyphRole
   blockId?: string
   writeDir?: 'rtl' | 'ltr'
+  line?: number
 }): SVGElement {
   const ns = 'http://www.w3.org/2000/svg'
   const el = document.createElementNS(ns, 'path')
   el.setAttribute('class', 'ink-glyph')
   el.setAttribute('data-ink-glyph', '1')
   el.setAttribute('data-glyph-index', String(attrs.idx))
+  el.setAttribute('data-line-index', String(attrs.line ?? 0))
   el.setAttribute('data-x', String(attrs.x))
   el.setAttribute('data-y', String(attrs.y))
   el.setAttribute('data-w', String(attrs.w ?? 10))
@@ -150,28 +152,51 @@ describe('buildRevealSchedule diacritic timing', () => {
 // collectGlyphs sort: diacritic follows base letter
 // ---------------------------------------------------------------------------
 
-describe('collectGlyphs diacritic cluster sort', () => {
-  it('pins a diacritic near base letter to follow it even when x sort would place mark first', () => {
+describe('collectGlyphs diacritic modes', () => {
+  it('withCharacter: mark stays with its base after RTL unit reverse', () => {
     const ns = 'http://www.w3.org/2000/svg'
     const host = document.createElement('div')
     const svg = document.createElementNS(ns, 'svg')
 
-    // RTL line: base at x=100, mark at x=101 (slightly right — in RTL sort this
-    // would normally come first since higher x = earlier).
     const base = makeGlyphEl({ idx: 0, x: 100, y: 0, role: 'letter', writeDir: 'rtl' })
     const mark = makeGlyphEl({ idx: 1, x: 101, y: 0, role: 'diacritic', writeDir: 'rtl' })
 
-    // Append in DOM order: base first, then mark
     const group = base.closest('[data-block-id]') as SVGElement
     const markGroup = mark.closest('[data-block-id]') as SVGElement
     svg.appendChild(group)
     svg.appendChild(markGroup)
     host.appendChild(svg)
 
-    const glyphs = collectGlyphs(host, 'rtl')
+    const glyphs = collectGlyphs(host, 'rtl', 'withCharacter')
     const roles = glyphs.map((el) => el.getAttribute('data-role'))
-    // base letter must come before the diacritic
-    expect(roles.indexOf('letter')).toBeLessThan(roles.indexOf('diacritic'))
+    expect(roles).toEqual(['letter', 'diacritic'])
+  })
+
+  it('afterLetters (default): all letters before all diacritics in RTL writing order', () => {
+    const ns = 'http://www.w3.org/2000/svg'
+    const host = document.createElement('div')
+    const svg = document.createElementNS(ns, 'svg')
+
+    // Visual LTR indices: left=0, right=2
+    const letterA = makeGlyphEl({ idx: 0, x: 100, y: 0, role: 'letter', writeDir: 'rtl' })
+    const markA = makeGlyphEl({ idx: 1, x: 100, y: 0, role: 'diacritic', writeDir: 'rtl' })
+    const letterB = makeGlyphEl({ idx: 2, x: 200, y: 0, role: 'letter', writeDir: 'rtl' })
+    const markB = makeGlyphEl({ idx: 3, x: 200, y: 0, role: 'diacritic', writeDir: 'rtl' })
+
+    for (const el of [letterA, markA, letterB, markB]) {
+      svg.appendChild(el.closest('[data-block-id]') as SVGElement)
+    }
+    host.appendChild(svg)
+
+    const glyphs = collectGlyphs(host, 'rtl') // default afterLetters
+    expect(glyphs.map((el) => el.getAttribute('data-glyph-index'))).toEqual([
+      '2',
+      '0',
+      '3',
+      '1',
+    ])
+    const roles = glyphs.map((el) => el.getAttribute('data-role'))
+    expect(roles).toEqual(['letter', 'letter', 'diacritic', 'diacritic'])
   })
 
   it('glyphRevealMeta populates role from data-role attribute', () => {

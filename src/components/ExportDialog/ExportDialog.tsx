@@ -48,13 +48,16 @@ export function ExportDialog() {
   const [pauseBetweenLines, setPauseBetweenLines] = useState(animation.pauseBetweenLines)
   const [naturalPauses, setNaturalPauses] = useState(animation.naturalPauses)
   const [diacriticDelay, setDiacriticDelay] = useState(animation.diacriticDelay ?? 0.3)
+  const [diacriticMode, setDiacriticMode] = useState<'afterLetters' | 'withCharacter'>(
+    animation.diacriticMode ?? 'afterLetters',
+  )
   const [background, setBackground] = useState<'paper' | 'transparent'>('paper')
   const abortRef = useRef<AbortController | null>(null)
 
   const pageSize = useMemo(() => {
     const { widthPt, heightPt } = resolvePagePt(doc)
     return { w: Math.round(widthPt as number), h: Math.round(heightPt as number) }
-  }, [doc.pageSize, doc.orientation, doc.customPage])
+  }, [doc])
 
   function resolveSize(): { width: number; height: number } {
     if (resPreset === 'page') {
@@ -139,6 +142,7 @@ export function ExportDialog() {
         pauseBetweenLines,
         naturalPauses,
         diacriticDelay,
+        diacriticMode,
         letterDelay: animation.letterDelay ?? 0,
         wordPause: animation.wordPause ?? 1,
         linePause: animation.linePause ?? 1,
@@ -357,6 +361,21 @@ export function ExportDialog() {
           <div className="flex items-center justify-between gap-2">
             <Label>Natural pauses</Label>
             <Switch checked={naturalPauses} onCheckedChange={setNaturalPauses} />
+          </div>
+          <div className="space-y-1">
+            <Label>Harakat order</Label>
+            <Select
+              value={diacriticMode}
+              onValueChange={(v) => setDiacriticMode(v as 'afterLetters' | 'withCharacter')}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="afterLetters">Diacritic order (letters first)</SelectItem>
+                <SelectItem value="withCharacter">Character order (with letters)</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1">
             <Label>Harakat delay ({diacriticDelay.toFixed(2)})</Label>

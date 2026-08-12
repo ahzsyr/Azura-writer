@@ -21,9 +21,96 @@ function isActiveBlockTextEdit(prev: WriterDocument | null, next: WriterDocument
   return false
 }
 
+function blockTransformsKey(doc: WriterDocument): string {
+  return JSON.stringify({
+    top: doc.blockTransform,
+    blocks: doc.blocks?.map((b) => ({ id: b.id, t: b.blockTransform })),
+  })
+}
+
+function isTransformEdit(prev: WriterDocument | null, next: WriterDocument): boolean {
+  if (!prev) return false
+  return blockTransformsKey(prev) !== blockTransformsKey(next)
+}
+
+/** Typography + layout fields that reshape glyph geometry. */
+function typographyKey(doc: WriterDocument): string {
+  return JSON.stringify({
+    fontId: doc.fontId,
+    textDirection: doc.textDirection,
+    fontSize: doc.layout.fontSize,
+    letterSpacing: doc.layout.letterSpacing,
+    lineSpacing: doc.layout.lineSpacing,
+    margins: doc.layout.margins,
+    penPressure: doc.layout.penPressure,
+    blocks: doc.blocks?.map((b) => ({
+      id: b.id,
+      fontId: b.style.fontId,
+      fontSize: b.style.fontSize,
+      letterSpacing: b.style.letterSpacing,
+      lineSpacing: b.style.lineSpacing,
+      textDirection: b.style.textDirection,
+    })),
+  })
+}
+
+function isTypographyEdit(prev: WriterDocument | null, next: WriterDocument): boolean {
+  if (!prev) return false
+  return typographyKey(prev) !== typographyKey(next)
+}
+
+/**
+ * Fingerprint of everything that affects ink geometry / materials, excluding
+ * block move/scale/rotate (those are applied live in the editor layers).
+ */
+function renderingFingerprint(doc: WriterDocument): string {
+  return JSON.stringify({
+    text: doc.text,
+    fontId: doc.fontId,
+    penId: doc.penId,
+    penParamOverrides: doc.penParamOverrides,
+    effects: doc.effects,
+    paperId: doc.paperId,
+    paperOverrides: doc.paperOverrides,
+    uploadedPaperUrl: doc.uploadedPaperUrl,
+    layout: doc.layout,
+    writingMotion: doc.writingMotion,
+    pageSize: doc.pageSize,
+    orientation: doc.orientation,
+    customPage: doc.customPage,
+    activePageId: doc.activePageId,
+    activeBlockId: doc.activeBlockId,
+    textDirection: doc.textDirection,
+    blocks: doc.blocks?.map((b) => ({
+      id: b.id,
+      type: b.type,
+      pageId: b.pageId,
+      text: 'text' in b ? b.text : null,
+      date: 'date' in b ? `${b.date}:${b.format}:${b.dateSource}` : null,
+      imageUrl: 'imageUrl' in b ? b.imageUrl : null,
+      imageWidthPt: 'imageWidthPt' in b ? b.imageWidthPt : null,
+      style: b.style,
+      writingMotion: b.writingMotion,
+      effects: b.effects,
+      visible: b.visible !== false,
+      zIndex: b.zIndex,
+    })),
+  })
+}
+
+/** True when the only rendering-relevant change is block move/scale/rotate. */
+function isTransformOnlyEdit(prev: WriterDocument | null, next: WriterDocument): boolean {
+  if (!prev) return false
+  return (
+    renderingFingerprint(prev) === renderingFingerprint(next) && isTransformEdit(prev, next)
+  )
+}
+
 export function useRendererPipeline() {
   const document = useEditorStore((s) => s.document)
+  const transformBaseline = useEditorStore((s) => s.transformBaseline)
   const setSvgMarkup = useEditorStore((s) => s.setSvgMarkup)
+  const setEditorLayers = useEditorStore((s) => s.setEditorLayers)
   const setRendering = useEditorStore((s) => s.setRendering)
   const setError = useEditorStore((s) => s.setError)
   const setInkBounds = useEditorStore((s) => s.setInkBounds)
@@ -33,6 +120,7 @@ export function useRendererPipeline() {
   const fonts = useMemo(() => createFontRegistry(), [])
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const prevDocRef = useRef<WriterDocument | null>(null)
+  const renderGenRef = useRef(0)
   const diagnosticsRef = useRef(bridge.getDiagnostics())
   // Bump when HarfBuzz finishes loading so a fallback first-paint can reshape.
   const [hbEpoch, setHbEpoch] = useState(0)
@@ -48,10 +136,32 @@ export function useRendererPipeline() {
   }, [])
 
   useEffect(() => {
-    let cancelled = false
     if (timer.current) clearTimeout(timer.current)
-    const debounceMs = isActiveBlockTextEdit(prevDocRef.current, document) ? 40 : 150
+
+    const prevDoc = prevDocRef.current
+    const transformOnly = isTransformOnlyEdit(prevDoc, document)
+    const typographyEdit = isTypographyEdit(prevDoc, document)
     prevDocRef.current = document
+
+    // Live editor layers handle move/scale/rotate — skip SVG rebuild for those.
+    // Never skip typography/layout reshapes.
+    if (transformOnly && !typographyEdit) {
+      return
+    }
+
+    if (typographyEdit) {
+      bridge.invalidateGeometryCaches()
+    }
+
+    const debounceMs = typographyEdit || isActiveBlockTextEdit(prevDoc, document)
+      ? 40
+      : transformBaseline
+        ? 16
+        : isTransformEdit(prevDoc, document)
+          ? 16
+          : 150
+
+    const gen = ++renderGenRef.current
     timer.current = setTimeout(async () => {
       setRendering(true)
       const t0 = performance.now()
@@ -60,47 +170,64 @@ export function useRendererPipeline() {
           await fonts.loadCustom(f.id, f.name, f.dataUrl)
         }
         await fonts.load(document.fontId)
-        // Ensure WASM is ready before scene build (shared promise with preload).
         await preloadHarfBuzz()
         const scene = await bridge.buildScene(document)
         const out = await bridge.render(scene, document)
-        if (!cancelled) {
-          setSvgMarkup(out.markup)
-          setInkBounds(scene.meta.inkBounds)
-          const map: Record<string, { x: number; y: number; width: number; height: number }> = {}
-          for (const g of scene.inkGroups ?? []) {
-            map[g.blockId] = g.inkBounds
-          }
-          setBlockBoundsMap(map)
-          setError(null)
-          diagnosticsRef.current = bridge.getDiagnostics()
-          const snap = diagnosticsRef.current
-          const fullTiming = snap.timings.find((t) => t.stage === 'full')
-          setDiagnosticsView(
-            scene.diagnostics?.glyphCount ?? snap.glyphCount,
-            fullTiming?.ms ?? performance.now() - t0,
-          )
-          if (!isHarfBuzzReady()) {
-            // Soft signal only — don't block the canvas.
-            console.warn('[Renderer] HarfBuzz not ready; Arabic may appear unjoined')
-          }
+        // Only the latest scheduled render may commit — avoids stale typography.
+        if (gen !== renderGenRef.current) return
+        setSvgMarkup(out.markup)
+        setEditorLayers({
+          paperMarkup: out.paperMarkup ?? '',
+          svgDefsMarkup: out.defsMarkup ?? '',
+          inkLayers: out.inkLayers ?? [],
+        })
+        setInkBounds(scene.meta.inkBounds)
+        const map: Record<string, { x: number; y: number; width: number; height: number }> = {
+          // Keep prior bounds so older boxes stay clickable while a new block renders.
+          ...useEditorStore.getState().blockBoundsMap,
+        }
+        for (const g of scene.inkGroups ?? []) {
+          map[g.blockId] = g.inkBounds
+        }
+        for (const layer of out.inkLayers ?? []) {
+          map[layer.blockId] = layer.bounds
+        }
+        // Drop bounds for blocks that no longer exist.
+        const live = new Set(document.blocks.map((b) => b.id))
+        for (const id of Object.keys(map)) {
+          if (!live.has(id)) delete map[id]
+        }
+        setBlockBoundsMap(map)
+        setError(null)
+        diagnosticsRef.current = bridge.getDiagnostics()
+        const snap = diagnosticsRef.current
+        const fullTiming = snap.timings.find((t) => t.stage === 'full')
+        setDiagnosticsView(
+          scene.diagnostics?.glyphCount ?? snap.glyphCount,
+          fullTiming?.ms ?? performance.now() - t0,
+        )
+        if (!isHarfBuzzReady()) {
+          console.warn('[Renderer] HarfBuzz not ready; Arabic may appear unjoined')
         }
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e))
+        if (gen === renderGenRef.current) {
+          setError(e instanceof Error ? e.message : String(e))
+        }
       } finally {
-        if (!cancelled) setRendering(false)
+        if (gen === renderGenRef.current) setRendering(false)
       }
     }, debounceMs)
     return () => {
-      cancelled = true
       if (timer.current) clearTimeout(timer.current)
     }
   }, [
     document,
+    transformBaseline,
     hbEpoch,
     bridge,
     fonts,
     setSvgMarkup,
+    setEditorLayers,
     setRendering,
     setError,
     setInkBounds,

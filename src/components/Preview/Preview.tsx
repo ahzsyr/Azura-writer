@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { resolvePagePt } from '@/lib/units'
+import { blocksOnPage } from '@/lib/document'
+import { groupTransformCss } from '@/lib/rendering/SvgRenderer'
 import { Button } from '@/components/ui/button'
 import {
   Minus,
   Plus,
   Maximize2,
   Maximize,
+  Minimize,
 } from 'lucide-react'
 import { VisualEditorOverlay } from '@/components/Preview/VisualEditorOverlay'
 import { GuideLayer } from '@/components/Preview/GuideLayer'
@@ -19,13 +22,15 @@ import {
   collectGlyphs,
   glyphRevealMeta,
   revealedCountAtTime,
-  getPenPosition,
 } from '@/lib/animation/writingReveal'
 
 const RULER_SIZE = 20
 
 export function Preview() {
   const svgMarkup = useEditorStore((s) => s.svgMarkup)
+  const paperMarkup = useEditorStore((s) => s.paperMarkup)
+  const svgDefsMarkup = useEditorStore((s) => s.svgDefsMarkup)
+  const inkLayers = useEditorStore((s) => s.inkLayers)
   const isRendering = useEditorStore((s) => s.isRendering)
   const error = useEditorStore((s) => s.error)
   const doc = useEditorStore((s) => s.document)
@@ -46,6 +51,7 @@ export function Preview() {
   const pauseBetweenLines = useEditorStore((s) => s.animation.pauseBetweenLines)
   const naturalPauses = useEditorStore((s) => s.animation.naturalPauses)
   const diacriticDelay = useEditorStore((s) => s.animation.diacriticDelay)
+  const diacriticMode = useEditorStore((s) => s.animation.diacriticMode)
   const letterDelay = useEditorStore((s) => s.animation.letterDelay)
   const wordPause = useEditorStore((s) => s.animation.wordPause)
   const linePause = useEditorStore((s) => s.animation.linePause)
@@ -57,16 +63,19 @@ export function Preview() {
   const revealCountRef = useRef(0)
   const rafRef = useRef<number | null>(null)
   const runIdRef = useRef(0)
+  const textDirRef = useRef(doc.textDirection ?? 'rtl')
+  textDirRef.current = doc.textDirection ?? 'rtl'
+  const motionSeedRef = useRef(doc.writingMotion?.seed ?? doc.layout.seed ?? 42)
+  motionSeedRef.current = doc.writingMotion?.seed ?? doc.layout.seed ?? 42
+  const diacriticModeRef = useRef(diacriticMode ?? 'afterLetters')
+  diacriticModeRef.current = diacriticMode ?? 'afterLetters'
 
-  // Cursor position within the page in pt, for ruler crosshairs
   const [cursorPt, setCursorPt] = useState<{ x: number; y: number } | null>(null)
-  // Pen cursor position during write animation (pt)
-  const [penPos, setPenPos] = useState<{ x: number; y: number } | null>(null)
 
   const { width, height } = useMemo(() => {
     const { widthPt, heightPt } = resolvePagePt(doc)
     return { width: widthPt as number, height: heightPt as number }
-  }, [doc.pageSize, doc.orientation, doc.customPage])
+  }, [doc])
 
   const margins = useMemo(
     () => doc.layout?.margins ?? { top: 0, right: 0, bottom: 0, left: 0 },
@@ -76,6 +85,7 @@ export function Preview() {
   const layoutW = width * zoom
   const layoutH = height * zoom
   const rulerOffset = showRulers ? RULER_SIZE : 0
+  const useLayers = inkLayers.length > 0 && !!paperMarkup
 
   const handlePageMouseMove = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
@@ -96,30 +106,23 @@ export function Preview() {
   const applyHostReveal = (count: number, animating: boolean) => {
     const host = svgHostRef.current
     if (!host) return 0
-    const dir = (doc.textDirection ?? 'rtl') as 'rtl' | 'ltr'
-    const glyphs = collectGlyphs(host, dir)
+    const dir = (textDirRef.current ?? 'rtl') as 'rtl' | 'ltr'
+    const glyphs = collectGlyphs(host, dir, diacriticModeRef.current)
     applyReveal(glyphs, count, animating)
-    // Update pen cursor position during animation
-    if (animating && count < glyphs.length) {
-      const pos = getPenPosition(glyphs, count)
-      setPenPos(pos)
-    } else {
-      setPenPos(null)
-    }
+    host.setAttribute('data-writing-anim', animating ? '1' : '0')
     return glyphs.length
   }
 
-  // Keep reveal styles in sync after SVG markup swaps
+  // Keep reveal styles in sync after SVG markup swaps (do not restart the clock here)
   useLayoutEffect(() => {
     if (!playing) {
       applyHostReveal(Infinity, false)
       return
     }
     applyHostReveal(revealCountRef.current, true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [svgMarkup, playing, doc.textDirection])
+  }, [svgMarkup, inkLayers, paperMarkup, playing])
 
-  // Progressive write animation loop
+  // Progressive write animation loop — timing deps only; markup swaps must not restart
   useEffect(() => {
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current)
@@ -144,19 +147,31 @@ export function Preview() {
     const runId = ++runIdRef.current
     revealCountRef.current = 0
 
-    let startTimer: ReturnType<typeof setTimeout> | null = null
-    const kickoff = () => {
-      if (runId !== runIdRef.current) return
-      const total = applyHostReveal(0, true)
-      if (!total) {
-        setAnimation({ playing: false, progress: 1 })
+    type LiveSchedule = ReturnType<typeof buildRevealSchedule>
+    let schedule: LiveSchedule | null = null
+    let total = 0
+    let glyphs: SVGElement[] = []
+    let last = performance.now()
+    let elapsed = 0
+    let lastProgressPush = 0
+    let emptyFrames = 0
+
+    const rebuildFromDom = () => {
+      const host = svgHostRef.current
+      if (!host) {
+        glyphs = []
+        total = 0
+        schedule = null
         return
       }
-
-      const host = svgHostRef.current
-      const dir = (doc.textDirection ?? 'rtl') as 'rtl' | 'ltr'
-      const ordered = host ? collectGlyphs(host, dir) : []
-      const schedule = buildRevealSchedule({
+      const dir = (textDirRef.current ?? 'rtl') as 'rtl' | 'ltr'
+      glyphs = collectGlyphs(host, dir, diacriticModeRef.current)
+      total = glyphs.length
+      if (!total) {
+        schedule = null
+        return
+      }
+      schedule = buildRevealSchedule({
         glyphCount: total,
         speed,
         pauseBetweenLines,
@@ -167,52 +182,64 @@ export function Preview() {
         linePause,
         acceleration,
         naturalVariation,
-        seed: doc.writingMotion?.seed ?? doc.layout.seed ?? 42,
-        glyphs: glyphRevealMeta(ordered, dir),
+        seed: motionSeedRef.current,
+        glyphs: glyphRevealMeta(glyphs, dir),
       })
-      let last = performance.now()
-      let elapsed = 0
-      let lastProgressPush = 0
+    }
 
-      const tick = (now: number) => {
-        if (runId !== runIdRef.current) return
-        elapsed += now - last
-        last = now
+    const tick = (now: number) => {
+      if (runId !== runIdRef.current) return
 
-        const nextCount = revealedCountAtTime(schedule, elapsed)
-        revealCountRef.current = nextCount
-        applyHostReveal(revealCountRef.current, true)
-        if (now - lastProgressPush > 80) {
-          lastProgressPush = now
-          setAnimation({
-            progress: Math.min(1, revealCountRef.current / total),
-          })
-        }
-
-        if (revealCountRef.current >= total - 1e-6) {
-          setAnimation({ playing: false, progress: 1 })
-          applyHostReveal(Infinity, false)
+      // DOM replaced by a React markup swap — rebind without resetting elapsed
+      if (!glyphs.length || !glyphs[0]?.isConnected) {
+        rebuildFromDom()
+        if (!total || !schedule) {
+          emptyFrames += 1
+          if (emptyFrames > 90) {
+            setAnimation({ playing: false, progress: 1 })
+            applyHostReveal(Infinity, false)
+            return
+          }
+          rafRef.current = requestAnimationFrame(tick)
           return
         }
-        rafRef.current = requestAnimationFrame(tick)
+        emptyFrames = 0
       }
 
+      elapsed += now - last
+      last = now
+
+      const nextCount = revealedCountAtTime(schedule!, elapsed)
+      revealCountRef.current = nextCount
+      applyReveal(glyphs, nextCount, true)
+      svgHostRef.current?.setAttribute('data-writing-anim', '1')
+
+      if (now - lastProgressPush > 120) {
+        lastProgressPush = now
+        setAnimation({
+          progress: Math.min(1, nextCount / Math.max(1, total)),
+        })
+      }
+
+      if (nextCount >= total - 1e-6) {
+        setAnimation({ playing: false, progress: 1 })
+        applyHostReveal(Infinity, false)
+        return
+      }
       rafRef.current = requestAnimationFrame(tick)
     }
 
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        startTimer = setTimeout(kickoff, 16)
-      })
-    })
+    rebuildFromDom()
+    applyReveal(glyphs, 0, true)
+    svgHostRef.current?.setAttribute('data-writing-anim', '1')
+    rafRef.current = requestAnimationFrame(tick)
 
     return () => {
       runIdRef.current += 1
-      if (startTimer) clearTimeout(startTimer)
       if (rafRef.current) cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, speed, pauseBetweenLines, naturalPauses, diacriticDelay, letterDelay, wordPause, linePause, acceleration, naturalVariation, svgMarkup, setAnimation, doc.textDirection])
+  }, [playing, speed, pauseBetweenLines, naturalPauses, diacriticDelay, diacriticMode, letterDelay, wordPause, linePause, acceleration, naturalVariation, setAnimation])
 
   return (
     <div
@@ -220,71 +247,91 @@ export function Preview() {
         canvasFullscreen ? 'fixed inset-0 z-50 ui-canvas-desk' : ''
       }`}
     >
-      {/* Toolbar row */}
-      {!canvasFullscreen && (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b ui-border px-3 py-1.5">
+      {/* Toolbar row — compact floating bar in fullscreen so exit stays reachable */}
+      <div
+        className={
+          canvasFullscreen
+            ? 'pointer-events-none absolute left-1/2 top-3 z-[70] flex -translate-x-1/2 items-center gap-1 rounded-lg border ui-border bg-[var(--panel-card)]/95 px-2 py-1 shadow-lg backdrop-blur-sm'
+            : 'flex shrink-0 items-center justify-between gap-2 border-b ui-border px-3 py-1.5'
+        }
+      >
+        {!canvasFullscreen && (
           <div className="text-[11px] ui-muted">
             {isRendering ? 'Rendering…' : playing ? 'Writing…' : 'Canvas'}
           </div>
-          <div className="flex items-center gap-1">
-            <Button type="button" size="sm" variant="ghost" onClick={() => setZoom(zoom - 0.1)} aria-label="Zoom out">
-              <Minus className="h-3.5 w-3.5" />
-            </Button>
-            <span className="w-9 text-center text-[11px] tabular-nums ui-muted">{Math.round(zoom * 100)}%</span>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setZoom(zoom + 0.1)} aria-label="Zoom in">
-              <Plus className="h-3.5 w-3.5" />
-            </Button>
-            <input
-              type="range"
-              min={0.35}
-              max={1.6}
-              step={0.05}
-              value={zoom}
-              onChange={(e) => setZoom(Number(e.target.value))}
-              className="w-20 accent-stone-800"
-              aria-label="Zoom"
-            />
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setZoom(0.75)}
-              aria-label="Fit page"
-              title="Fit Page"
-              className="hidden sm:inline-flex"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-              <span className="ml-1 hidden lg:inline text-[11px]">Fit Page</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setZoom(1.0)}
-              aria-label="Fit width"
-              title="Fit Width"
-              className="hidden sm:inline-flex"
-            >
-              <span className="text-[11px]">Fit Width</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setCanvasFullscreen(!canvasFullscreen)}
-              aria-label={canvasFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-              title="Fullscreen"
-            >
+        )}
+        <div className={`flex items-center gap-1 ${canvasFullscreen ? 'pointer-events-auto' : ''}`}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setZoom(zoom - 0.1)} aria-label="Zoom out">
+            <Minus className="h-3.5 w-3.5" />
+          </Button>
+          <span className="w-9 text-center text-[11px] tabular-nums ui-muted">{Math.round(zoom * 100)}%</span>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setZoom(zoom + 0.1)} aria-label="Zoom in">
+            <Plus className="h-3.5 w-3.5" />
+          </Button>
+          <input
+            type="range"
+            min={0.35}
+            max={1.6}
+            step={0.05}
+            value={zoom}
+            onChange={(e) => setZoom(Number(e.target.value))}
+            className="w-20 accent-stone-800"
+            aria-label="Zoom"
+          />
+          {!canvasFullscreen && (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setZoom(0.75)}
+                aria-label="Fit page"
+                title="Fit Page"
+                className="hidden sm:inline-flex"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span className="ml-1 hidden lg:inline text-[11px]">Fit Page</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setZoom(1.0)}
+                aria-label="Fit width"
+                title="Fit Width"
+                className="hidden sm:inline-flex"
+              >
+                <span className="text-[11px]">Fit Width</span>
+              </Button>
+            </>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant={canvasFullscreen ? 'secondary' : 'ghost'}
+            onClick={() => setCanvasFullscreen(!canvasFullscreen)}
+            aria-label={canvasFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            title={canvasFullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen (F)'}
+          >
+            {canvasFullscreen ? (
+              <>
+                <Minimize className="h-3.5 w-3.5" />
+                <span className="ml-1 text-[11px]">Exit</span>
+              </>
+            ) : (
               <Maximize className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+            )}
+          </Button>
         </div>
-      )}
+      </div>
 
       {/* Canvas scroll area */}
       <div
         className="relative flex min-h-0 flex-1 overflow-auto ui-desk-well"
-        onClick={() => setSelectedBlock(false)}
+        onClick={(e) => {
+          // Only clear selection for true background clicks — not bubbled block hits.
+          if (e.target === e.currentTarget) setSelectedBlock(false)
+        }}
         onFocus={() => setCanvasFocused(true)}
         onBlur={() => setCanvasFocused(false)}
         tabIndex={0}
@@ -376,7 +423,11 @@ export function Preview() {
                 }}
                 onMouseMove={handlePageMouseMove}
                 onMouseLeave={handlePageMouseLeave}
-                onClick={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  // Empty paper (not a block hit target) clears selection.
+                  if (e.target === e.currentTarget) setSelectedBlock(false)
+                }}
               >
                 <GuideLayer
                   widthPt={width}
@@ -394,35 +445,81 @@ export function Preview() {
                     </div>
                     <div className="max-w-xs text-center text-sm text-red-700">{error}</div>
                   </div>
-                ) : svgMarkup ? (
+                ) : svgMarkup || useLayers ? (
                   <>
-                    <div
-                      ref={svgHostRef}
-                      className="pointer-events-none h-full w-full [&_svg]:block [&_svg]:h-full [&_svg]:w-full"
-                      dangerouslySetInnerHTML={{ __html: svgMarkup.replace(/^<\?xml[^>]*>/, '') }}
-                    />
-                    <VisualEditorOverlay pageZoom={zoom} pageWidth={width} pageHeight={height} />
-                    {/* Pen cursor — shows writing position during animation */}
-                    {playing && penPos && (
+                    {useLayers ? (
+                      <>
+                        <div
+                          className="pointer-events-none absolute inset-0 [&_svg]:block [&_svg]:h-full [&_svg]:w-full"
+                          dangerouslySetInnerHTML={{
+                            __html: paperMarkup.replace(/^<\?xml[^>]*>/, ''),
+                          }}
+                        />
+                        <div ref={svgHostRef} className="pointer-events-none absolute inset-0 overflow-visible">
+                          {[...inkLayers]
+                            .sort((a, b) => a.zIndex - b.zIndex)
+                            .map((layer) => {
+                              const block =
+                                layer.blockId === doc.activeBlockId
+                                  ? null
+                                  : blocksOnPage(doc).find((b) => b.id === layer.blockId)
+                              const bt =
+                                layer.blockId === doc.activeBlockId
+                                  ? doc.blockTransform
+                                  : block?.blockTransform ?? {
+                                      xPt: 0,
+                                      yPt: 0,
+                                      scale: 1,
+                                      rotationDeg: 0,
+                                    }
+                              const bounds = layer.bounds
+                              return (
+                                <div
+                                  key={layer.blockId}
+                                  className="absolute overflow-visible"
+                                  style={{
+                                    left: bounds.x,
+                                    top: bounds.y,
+                                    width: Math.max(24, bounds.width),
+                                    height: Math.max(16, bounds.height),
+                                    transform: groupTransformCss(bt, bounds),
+                                    transformOrigin: '0 0',
+                                  }}
+                                >
+                                  <svg
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width={Math.max(24, bounds.width)}
+                                    height={Math.max(16, bounds.height)}
+                                    viewBox={`${bounds.x} ${bounds.y} ${Math.max(24, bounds.width)} ${Math.max(16, bounds.height)}`}
+                                    className="overflow-visible"
+                                    style={{ overflow: 'visible', display: 'block' }}
+                                    dangerouslySetInnerHTML={{
+                                      __html:
+                                        (svgDefsMarkup
+                                          ? `<defs>${svgDefsMarkup}</defs>`
+                                          : '') + layer.innerMarkup,
+                                    }}
+                                  />
+                                </div>
+                              )
+                            })}
+                        </div>
+                      </>
+                    ) : (
                       <div
-                        className="pointer-events-none absolute z-30"
-                        style={{
-                          left: penPos.x * zoom,
-                          top: penPos.y * zoom,
-                          transform: 'translate(-50%, -100%)',
+                        ref={svgHostRef}
+                        className="pointer-events-none h-full w-full [&_svg]:block [&_svg]:h-full [&_svg]:w-full"
+                        dangerouslySetInnerHTML={{
+                          __html: svgMarkup.replace(/^<\?xml[^>]*>/, ''),
                         }}
-                        aria-hidden="true"
-                      >
-                        <svg width="14" height="22" viewBox="0 0 14 22" fill="none" xmlns="http://www.w3.org/2000/svg">
-                          {/* Nib body */}
-                          <path d="M5 0 L9 0 L12 8 L7 22 L2 8 Z" fill="rgba(20,10,5,0.85)" />
-                          {/* Nib tip highlight */}
-                          <path d="M7 22 L5 12 L9 12 Z" fill="rgba(80,60,20,0.9)" />
-                          {/* Ink drop at tip */}
-                          <circle cx="7" cy="20" r="1.2" fill="rgba(20,10,80,0.7)" />
-                        </svg>
-                      </div>
+                      />
                     )}
+                    <VisualEditorOverlay
+                      pageZoom={zoom}
+                      pageWidth={width}
+                      pageHeight={height}
+                      svgHostRef={svgHostRef}
+                    />
                     {/* Empty-page guidance */}
                     {!isRendering && glyphCount === 0 && (
                       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4 select-none">

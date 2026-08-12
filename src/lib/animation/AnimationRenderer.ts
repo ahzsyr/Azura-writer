@@ -65,7 +65,8 @@ export const animationRenderer: AnimationRenderer = {
     }
 
     const writeDir = (options.writeDir ?? 'rtl') as WriteDir
-    const glyphs = collectGlyphs(host, writeDir)
+    const diacriticMode = options.diacriticMode ?? 'afterLetters'
+    const glyphs = collectGlyphs(host, writeDir, diacriticMode)
     let schedule = buildRevealSchedule({
       glyphCount: glyphs.length,
       speed: options.speed,

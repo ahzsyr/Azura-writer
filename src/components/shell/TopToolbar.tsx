@@ -23,32 +23,18 @@ import { autosaveDocument, listRecentProjects, loadAutosavedDocument } from '@/l
 import { createRenderContext } from '@/lib/worker/RenderBridge'
 import { buildDocumentScene } from '@/lib/rendering/RenderingEngine'
 import { downloadBlob, exportScene, type ExportFormat } from '@/lib/export'
-import { STYLE_PRESET_LABELS, type StylePresetId } from '@/lib/styles/presets'
 import { ThemeSelector } from '@/components/shell/ThemeSelector'
-
-const STYLE_CHIPS: Exclude<StylePresetId, 'custom'>[] = [
-  'clean',
-  'natural',
-  'school',
-  'fountain',
-  'calligraphy',
-  'messy',
-]
 
 export function TopToolbar() {
   const doc = useEditorStore((s) => s.document)
   const undo = useEditorStore((s) => s.undo)
   const redo = useEditorStore((s) => s.redo)
   const zoom = useEditorStore((s) => s.zoom)
-  const setZoom = useEditorStore((s) => s.setZoom)
   const showGrid = useEditorStore((s) => s.showGrid)
   const setShowGrid = useEditorStore((s) => s.setShowGrid)
-  const newDocument = useEditorStore((s) => s.newDocument)
   const setShowTemplatePicker = useEditorStore((s) => s.setShowTemplatePicker)
   const replaceDocument = useEditorStore((s) => s.replaceDocument)
   const setDocName = useEditorStore((s) => s.setDocName)
-  const applyStyle = useEditorStore((s) => s.applyStyle)
-  const stylePresetId = useEditorStore((s) => s.document.stylePresetId)
   const animation = useEditorStore((s) => s.animation)
   const setAnimation = useEditorStore((s) => s.setAnimation)
   const addBlock = useEditorStore((s) => s.addBlock)
@@ -370,33 +356,6 @@ export function TopToolbar() {
             )}
           </div>
         </div>
-      </div>
-
-      <div className="flex items-center gap-1.5 overflow-x-auto border-t ui-border px-2 sm:px-3 py-1.5">
-        <span className="mr-1 shrink-0 text-[10px] font-semibold uppercase tracking-wider ui-muted">
-          Style
-        </span>
-        {STYLE_CHIPS.map((id) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => applyStyle(id)}
-            className={`shrink-0 rounded-full px-2.5 py-1 text-xs transition-colors ${
-              stylePresetId === id
-                ? 'ui-accent'
-                : 'ui-panel-card ui-muted-fg ring-1 ring-[var(--border-strong)] hover:bg-[var(--panel-muted)]'
-            }`}
-          >
-            {STYLE_PRESET_LABELS[id]}
-          </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => setZoom(1)}
-          className="ml-auto shrink-0 text-[11px] ui-muted hover:text-[var(--foreground)]"
-        >
-          Reset zoom
-        </button>
       </div>
     </header>
   )

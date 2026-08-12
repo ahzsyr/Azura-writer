@@ -7,7 +7,6 @@ import {
   renumberPages,
 } from './index'
 import { createDefaultBookMeta } from './book'
-import { pt, color, opacity } from '@/lib/units'
 
 export type TemplateCategory = 'blank' | 'letter' | 'journal' | 'certificate' | 'social' | 'custom'
 

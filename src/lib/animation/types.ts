@@ -47,4 +47,4 @@ export type AnimationProgress = {
   phase?: 'frames' | 'encode'
 }
 
-export type VideoExportFormat = 'webm' | 'mp4'
+export type VideoExportFormat = 'webm' | 'mp4' | 'gif'

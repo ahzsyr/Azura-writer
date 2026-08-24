@@ -2,12 +2,9 @@
 
 import { useEffect } from 'react'
 import { useEditorStore } from '@/hooks/useEditorStore'
-import {
-  serializeWriterFile,
-  toWriterFile,
-} from '@/lib/document'
-import { autosaveDocument } from '@/lib/persistence'
-import { downloadBlob } from '@/lib/export'
+
+import { autosaveDocumentAsync, openWrdocFromDisk, runDiskSave } from '@/lib/persistence'
+import { parseWriterFile } from '@/lib/document'
 
 function isTypingTarget(t: EventTarget | null): boolean {
   if (!(t instanceof HTMLElement)) return false
@@ -48,6 +45,21 @@ export function handleEditorShortcut(
       return true
     }
     return false
+  }
+
+  // ⌘S / ⌘⇧S work even from inputs (doc-name field, etc.)
+  if (mod && lower === 's') {
+    e.preventDefault()
+    const mode = e.shiftKey ? 'saveAs' : 'save'
+    void runDiskSave(mode, {
+      doc: s.document,
+      fileSession: s.fileSession,
+      setSaveStatus: s.setSaveStatus,
+      setFileSession: s.setFileSession,
+      setDocName: s.setDocName,
+      getLatestDoc: () => opts.getState().document,
+    })
+    return true
   }
 
   if (opts.isTyping) return false
@@ -98,21 +110,26 @@ export function handleEditorShortcut(
     s.selectAllBlocks()
     return true
   }
-  if (mod && lower === 's') {
-    e.preventDefault()
-    const doc = s.document
-    const file = toWriterFile(doc)
-    const blob = new Blob([serializeWriterFile(file)], { type: 'application/json' })
-    downloadBlob(blob, doc.docName.endsWith('.wrdoc') ? doc.docName : `${doc.docName}.wrdoc`)
-    const result = autosaveDocument(doc)
-    if (result.ok) s.setSaveStatus('saved', Date.now())
-    else s.setSaveStatus('unsaved')
-    return true
-  }
   if (mod && lower === 'o') {
     e.preventDefault()
-    const input = document.querySelector<HTMLInputElement>('[data-azura-file-open]')
-    input?.click()
+    void openWrdocFromDisk().then((result) => {
+      if (result.ok) {
+        try {
+          const parsed = parseWriterFile(result.text)
+          const opened = { ...parsed.document, docName: result.session.suggestedName }
+          const st = opts.getState()
+          st.replaceDocument(opened)
+          st.setFileSession(result.session)
+          void autosaveDocumentAsync(opened)
+        } catch (err) {
+          console.error('[⌘O] Failed to parse document:', err)
+        }
+      } else if (!result.cancelled) {
+        // FSA unavailable — fall back to the visible file input.
+        const input = document.querySelector<HTMLInputElement>('[data-azura-file-open]')
+        input?.click()
+      }
+    })
     return true
   }
   if (mod && (key === '=' || key === '+' || lower === '=')) {

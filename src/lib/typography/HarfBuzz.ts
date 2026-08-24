@@ -5,6 +5,10 @@
  * Mobile/production note: do NOT use `new Function` / `eval` to dynamic-import.
  * Many hosts (Hostinger, CDNs) ship CSP without `unsafe-eval`, which blocks that
  * pattern and silently drops us into the unjoined OpenType fallback.
+ *
+ * Load strategy:
+ * - Main thread: inline `<script type="module">` (CSP-safe, no bundler rewrite)
+ * - Web Worker: same-origin `import(url)` with webpackIgnore (no `document`)
  */
 
 export type ShapedGlyph = {
@@ -70,11 +74,25 @@ export function getHarfBuzzLoadError(): string | null {
   return lastLoadError
 }
 
+function defaultBaseHref(): string {
+  // `location` exists on Window and WorkerGlobalScope.
+  if (typeof location !== 'undefined' && typeof location.href === 'string') {
+    return location.href
+  }
+  return 'http://localhost/'
+}
+
 /** Absolute URL so basePath / nested deploys still resolve vendor assets. */
-export function resolveHarfBuzzModuleUrl(
-  baseHref: string = typeof window !== 'undefined' ? window.location.href : 'http://localhost/',
-): string {
+export function resolveHarfBuzzModuleUrl(baseHref: string = defaultBaseHref()): string {
   return new URL(HB_PUBLIC_PATH, baseHref).href
+}
+
+function isHbApi(mod: unknown): mod is HbApi {
+  return (
+    !!mod &&
+    typeof (mod as HbApi).shape === 'function' &&
+    typeof (mod as HbApi).Blob === 'function'
+  )
 }
 
 /**
@@ -108,12 +126,8 @@ function importViaModuleScript(absUrl: string): Promise<HbApi> {
     }, 20000)
 
     g[key] = (mod: unknown) => {
-      const api = mod as HbApi
-      if (api && typeof api.shape === 'function' && typeof api.Blob === 'function') {
-        finish(undefined, api)
-      } else {
-        finish(new Error('HarfBuzz module incomplete'))
-      }
+      if (isHbApi(mod)) finish(undefined, mod)
+      else finish(new Error('HarfBuzz module incomplete'))
     }
 
     const script = document.createElement('script')
@@ -131,11 +145,35 @@ function importViaModuleScript(absUrl: string): Promise<HbApi> {
   })
 }
 
+/**
+ * Worker / non-DOM path: same-origin dynamic import of the public vendor module.
+ * `webpackIgnore` / `@vite-ignore` keep the bundler from rewriting the URL.
+ */
+async function importViaWorkerDynamicImport(absUrl: string): Promise<HbApi> {
+  const mod = await import(
+    /* webpackIgnore: true */
+    /* @vite-ignore */
+    absUrl
+  )
+  if (isHbApi(mod)) return mod
+  throw new Error('HarfBuzz module incomplete (worker import)')
+}
+
+function canUseDocumentLoader(): boolean {
+  return typeof document !== 'undefined' && typeof document.createElement === 'function'
+}
+
 function loadHb(): Promise<HbApi | null> {
-  if (typeof window === 'undefined') return Promise.resolve(null)
+  // SSR / Node — no shaping
+  if (typeof self === 'undefined') return Promise.resolve(null)
+
   if (!hbPromise) {
     const url = resolveHarfBuzzModuleUrl()
-    hbPromise = importViaModuleScript(url)
+    const loader = canUseDocumentLoader()
+      ? importViaModuleScript(url)
+      : importViaWorkerDynamicImport(url)
+
+    hbPromise = loader
       .then((api) => {
         hbReady = true
         lastLoadError = null

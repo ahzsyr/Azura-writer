@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createDefaultDocument } from '@/lib/document'
-import { createMainThreadRenderBridge } from '@/lib/worker/RenderBridge'
+import { createMainThreadRenderBridge, type RenderParams } from '@/lib/worker/RenderBridge'
 import { groupTransform } from '@/lib/rendering/SvgRenderer'
 
 describe('transform pipeline', () => {
@@ -10,7 +10,8 @@ describe('transform pipeline', () => {
     doc.blocks[0]!.blockTransform = { ...doc.blockTransform }
 
     const bridge = createMainThreadRenderBridge()
-    const scene = await bridge.buildScene(doc)
+    const params: RenderParams = { activePageId: doc.activePageId, quality: 'high' }
+    const scene = await bridge.buildScene(doc, params)
     const out = await bridge.render(scene, doc)
 
     const grp = scene.inkGroups?.[0]
@@ -32,9 +33,11 @@ describe('transform pipeline', () => {
     doc2.blockTransform = { xPt: 40, yPt: 80, scale: 0.5, rotationDeg: -2 }
     doc2.blocks[0]!.blockTransform = { ...doc2.blockTransform }
 
-    const scene1 = await bridge.buildScene(doc1)
+    const p1: RenderParams = { activePageId: doc1.activePageId, quality: 'high' }
+    const p2: RenderParams = { activePageId: doc2.activePageId, quality: 'high' }
+    const scene1 = await bridge.buildScene(doc1, p1)
     const out1 = await bridge.render(scene1, doc1)
-    const scene2 = await bridge.buildScene(doc2)
+    const scene2 = await bridge.buildScene(doc2, p2)
     const out2 = await bridge.render(scene2, doc2)
 
     expect(out1.markup).not.toBe(out2.markup)

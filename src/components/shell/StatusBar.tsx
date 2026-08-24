@@ -68,18 +68,21 @@ export function StatusBar({
           Writing… {Math.round(animation.progress * 100)}%
         </span>
       )}
-      {saveStatus === 'saving' && (
+      {saveStatus.status === 'saving' && (
         <span className="flex items-center gap-1 ui-muted" aria-label="Saving">
           <span className="save-dot-1 inline-block h-1 w-1 rounded-full bg-current" />
           <span className="save-dot-2 inline-block h-1 w-1 rounded-full bg-current" />
           <span className="save-dot-3 inline-block h-1 w-1 rounded-full bg-current" />
         </span>
       )}
-      {saveStatus === 'saved' && (
+      {saveStatus.status === 'saved' && (
         <span className="hidden text-[10px] ui-muted sm:inline">Saved</span>
       )}
-      {saveStatus === 'unsaved' && (
+      {saveStatus.status === 'dirty' && (
         <span className="hidden text-[10px] text-amber-600 sm:inline">Unsaved changes</span>
+      )}
+      {saveStatus.status === 'error' && (
+        <span className="hidden text-[10px] text-red-600 sm:inline" title={saveStatus.message}>Save error</span>
       )}
       <div className="ml-auto flex items-center gap-1 sm:gap-2">
         <span className="tabular-nums hidden xs:inline sm:inline">

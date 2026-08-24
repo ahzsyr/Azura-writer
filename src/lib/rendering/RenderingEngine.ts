@@ -1,4 +1,5 @@
 import type { RenderContext } from '@/lib/rendering/RenderContext'
+import { effectOverridesForQuality, QUALITY_DPI } from '@/lib/rendering/qualityProfile'
 import type { DocumentScene, GlyphGeometry, Geometry, Material, SceneInkGroup } from '@/types/SceneGraph'
 import { hashBlock, type BlockHashLayout } from '@/lib/rendering/blockHash'
 import { runTextEngine } from '@/lib/typography/TextEngine'
@@ -30,6 +31,9 @@ import {
   INK_BINDINGS,
   inkMaterialIdForRole,
 } from '@/lib/typography/GlyphClassification'
+import { containsArabic } from '@/lib/typography/HarfBuzz'
+import { detectWordGroups, alignLigatureMotion } from '@/lib/typography/arabicClusters'
+import { wordBoundaryPressureScale, DEFAULT_PEN_LIFT } from '@/lib/motion/pressureModel'
 import { parseSvgSignaturePaths } from '@/lib/signature/svgSignaturePaths'
 import {
   applyImageGroupMotion,
@@ -128,11 +132,30 @@ async function buildBlockInk(
   const sourceGeoms =
     prebuiltGeometries ?? (await runTextEngine(blockCtx)).geometries
   const motionConfig = blockDoc.writingMotion
-  const motion = applyWritingMotion(
+  const rawMotion = applyWritingMotion(
     sourceGeoms,
     motionConfig,
     createRngFactory(motionConfig.seed),
   )
+  // C3: align connected Arabic letter forms within each word to prevent
+  // within-word baseline drift. Only applied for Arabic text blocks.
+  const motion =
+    !prebuiltGeometries && containsArabic(blockDoc.text)
+      ? alignLigatureMotion(
+          rawMotion,
+          sourceGeoms,
+          detectWordGroups(sourceGeoms, blockDoc.text),
+        )
+      : rawMotion
+  // D2: word-boundary pen-lift pressure map. Only computed for Arabic text when
+  // motion is enabled; returns an empty map otherwise (no-op).
+  const liftPressureMap: Map<number, number> =
+    !prebuiltGeometries && containsArabic(blockDoc.text) && motionConfig.enabled
+      ? wordBoundaryPressureScale(
+          detectWordGroups(sourceGeoms, blockDoc.text),
+          DEFAULT_PEN_LIFT,
+        )
+      : new Map()
   const pressureScale = averageMotionPressureScale(motionConfig, motion.length)
   const effectivePressure = Math.max(
     0,
@@ -194,12 +217,13 @@ async function buildBlockInk(
       return { geometryId: g.id, materialId: roleId }
     }
     const p = motionPressureScale(motionConfig, i)
+    const lift = liftPressureMap.get(i) ?? 1.0
     const matId = `${prefix}ink-p${i}`
     materials[matId] = {
       ...primaryInk,
       id: matId,
       opacity: opacity(
-        letterOpacity * Math.max(0.5, Math.min(1, 0.72 + 0.28 * p)),
+        letterOpacity * Math.max(0.5, Math.min(1, 0.72 + 0.28 * p)) * lift,
       ),
     }
     return { geometryId: g.id, materialId: matId }
@@ -228,11 +252,15 @@ async function buildBlockInk(
         }
       : undefined,
   }
+  const qualityOverrides = effectOverridesForQuality(ctx.settings.quality, steps)
+  const mergedOverrides = Object.keys(qualityOverrides).length > 0
+    ? { ...blockDoc.penParamOverrides, ...qualityOverrides }
+    : blockDoc.penParamOverrides
   let effected = runEffectGraph(
     fxCtx,
     baseInk,
     steps,
-    blockDoc.penParamOverrides,
+    mergedOverrides,
     pen.nib,
   )
   if (marks.enabled && diacriticBase && !marks.inheritEffects) {
@@ -330,12 +358,15 @@ function pushInkGroupFromBuild(
   mergedInk: DocumentScene['ink'],
   mergedFilters: DocumentScene['defs']['filters'],
   inkGroups: SceneInkGroup[],
+  /** When set, use this AABB instead of path-derived bounds (SVG signature frame). */
+  inkBoundsOverride?: { x: number; y: number; width: number; height: number },
 ): { glyphCount: number; bounds: ReturnType<typeof computeInkBounds> } {
   for (const g of ink.geometries) mergedGeoms[g.id] = g
   Object.assign(mergedMaterials, ink.materials)
   mergedInk.push(...ink.ink)
   mergedFilters.push(...ink.filters)
-  const bounds = computeInkBounds(ink.geometries.filter((g) => g.glyphId >= 0))
+  const bounds =
+    inkBoundsOverride ?? computeInkBounds(ink.geometries.filter((g) => g.glyphId >= 0))
   inkGroups.push({
     blockId: block.id,
     blockType: block.type,
@@ -470,63 +501,21 @@ export async function buildDocumentScene(
   const { widthPt: pageW, heightPt: pageH } = resolvePagePt(doc)
 
   const pageBlocks = blocksOnPage(doc)
+  // Drop fragment entries for deleted / off-document blocks so Safari memory
+  // does not accumulate across page edits.
+  if (blockFragmentCache) {
+    const liveIds = new Set(doc.blocks.map((b) => b.id))
+    for (const id of [...blockFragmentCache.keys()]) {
+      if (!liveIds.has(id)) blockFragmentCache.delete(id)
+    }
+  }
+  // Blocks are authoritative — do not overlay stale root projection fields
+  // onto the active block (that broke page/block switching). Live edits write
+  // through updateBlocksByIds which keeps both block and roots in sync.
   const blocksToRender: WriterBlock[] =
     pageBlocks.length > 0
-      ? pageBlocks.map((b) => {
-          if (b.id !== doc.activeBlockId) return b
-          // Mirror live editor state onto active block for this frame
-          const liveText =
-            b.type === 'date' ? resolveBlockText(b) : doc.text
-          return {
-            ...b,
-            ...(b.type !== 'date' ? { text: liveText } : {}),
-            blockTransform: { ...doc.blockTransform },
-            style: {
-              ...b.style,
-              fontId: doc.fontId,
-              penId: doc.penId,
-              penParamOverrides: { ...doc.penParamOverrides },
-              inkColor: doc.layout.inkColor,
-              opacity: doc.layout.opacity,
-              fontSize: doc.layout.fontSize,
-              letterSpacing: doc.layout.letterSpacing,
-              lineSpacing: doc.layout.lineSpacing,
-              penPressure: doc.layout.penPressure,
-              textDirection: doc.textDirection,
-              arabicMarks: normalizeArabicMarks(doc.layout.arabicMarks),
-            },
-            writingMotion: { ...doc.writingMotion },
-            effects: doc.effects.map((e) => ({ ...e })),
-          } as WriterBlock
-        })
-      : [
-          {
-            id: doc.activeBlockId || 'block-1',
-            type: 'text' as const,
-            text: doc.text,
-            pageId: doc.activePageId || 'page-1',
-            blockTransform: doc.blockTransform,
-            style: {
-              fontId: doc.fontId,
-              fontSize: doc.layout.fontSize,
-              penId: doc.penId,
-              penParamOverrides: { ...doc.penParamOverrides },
-              inkColor: doc.layout.inkColor,
-              opacity: doc.layout.opacity,
-              letterSpacing: doc.layout.letterSpacing,
-              lineSpacing: doc.layout.lineSpacing,
-              penPressure: doc.layout.penPressure,
-              textDirection: doc.textDirection,
-              alignment: 'start' as const,
-              writingAngleDeg: doc.blockTransform.rotationDeg,
-              arabicMarks: normalizeArabicMarks(doc.layout.arabicMarks),
-            },
-            writingMotion: doc.writingMotion,
-            effects: doc.effects,
-            visible: true,
-            zIndex: 0,
-          },
-        ]
+      ? pageBlocks
+      : []
 
   const tFx = nowMs()
   const mergedGeoms: DocumentScene['geometries'] = {}
@@ -592,9 +581,13 @@ export async function buildDocumentScene(
 
         if (parsed?.geometries.length) {
           try {
+            // Selection chrome must use the image frame, not a rough path AABB —
+            // path estimatePathBBox ignores viewBox/transforms and under-fits calligraphy.
+            const frameBounds = { x: 0, y: 0, width: widthPt, height: heightPt }
             const ink = await buildBlockInk(ctx, block, prefix, parsed.geometries)
             const pushed = pushInkGroupFromBuild(
               ink, block, mergedGeoms, mergedMaterials, mergedInk, mergedFilters, inkGroups,
+              frameBounds,
             )
             const last = inkGroups[inkGroups.length - 1]
             if (last) last.writeDir = 'ltr'
@@ -685,6 +678,7 @@ export async function buildDocumentScene(
 
       if (parsed?.geometries.length) {
         try {
+          const frameBounds = { x: 0, y: 0, width: widthPt, height: heightPt }
           const ink = await buildBlockInk(ctx, block, prefix, parsed.geometries)
           const pushed = pushInkGroupFromBuild(
             ink,
@@ -694,6 +688,7 @@ export async function buildDocumentScene(
             mergedInk,
             mergedFilters,
             inkGroups,
+            frameBounds,
           )
           // Force LTR write order for signature strokes.
           const last = inkGroups[inkGroups.length - 1]

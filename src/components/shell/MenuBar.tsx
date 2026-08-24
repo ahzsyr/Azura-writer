@@ -14,11 +14,10 @@ import {
 } from 'lucide-react'
 import {
   parseWriterFile,
-  serializeWriterFile,
-  toWriterFile,
 } from '@/lib/document'
-import { autosaveDocument, listRecentProjects, loadAutosavedDocument } from '@/lib/persistence'
+import { autosaveDocumentAsync, listRecentProjects, openWrdocFromDisk, projectRepository, runDiskSave } from '@/lib/persistence'
 import { createRenderContext } from '@/lib/worker/RenderBridge'
+import type { RenderParams } from '@/lib/worker/RenderBridge'
 import { buildDocumentScene } from '@/lib/rendering/RenderingEngine'
 import { downloadBlob, exportScene, type ExportFormat } from '@/lib/export'
 import { ThemeSelector } from '@/components/shell/ThemeSelector'
@@ -120,6 +119,8 @@ export function MenuBar() {
   const setAnimation = useEditorStore((s) => s.setAnimation)
   const saveStatus = useEditorStore((s) => s.saveStatus)
   const setSaveStatus = useEditorStore((s) => s.setSaveStatus)
+  const fileSession = useEditorStore((s) => s.fileSession)
+  const setFileSession = useEditorStore((s) => s.setFileSession)
   const setCanvasFullscreen = useEditorStore((s) => s.setCanvasFullscreen)
   const canvasFullscreen = useEditorStore((s) => s.canvasFullscreen)
   const duplicateSelected = useEditorStore((s) => s.duplicateSelected)
@@ -151,33 +152,55 @@ export function MenuBar() {
     setActiveMenu('none')
   }
 
-  function onSave() {
-    const file = toWriterFile(doc)
-    const blob = new Blob([serializeWriterFile(file)], { type: 'application/json' })
-    downloadBlob(blob, doc.docName.endsWith('.wrdoc') ? doc.docName : `${doc.docName}.wrdoc`)
-    const result = autosaveDocument(doc)
-    if (result.ok) setSaveStatus('saved', Date.now())
-    else setSaveStatus('unsaved')
-    close()
+  async function handleOpen() {
+    const result = await openWrdocFromDisk()
+    if (result.ok) {
+      try {
+        const parsed = parseWriterFile(result.text)
+        const opened = { ...parsed.document, docName: result.session.suggestedName }
+        replaceDocument(opened)
+        setFileSession(result.session)
+        void autosaveDocumentAsync(opened)
+      } catch (err) {
+        console.error(err)
+        window.alert('Could not open document. Check that it is a valid .wrdoc file.')
+      }
+    } else if (!result.cancelled) {
+      // FSA unavailable — fall back to hidden file input.
+      openRef.current?.click()
+    }
+    // cancelled → do nothing
   }
 
-  function onSaveAs() {
-    const name = window.prompt('Save as', doc.docName.replace(/\.wrdoc$/i, '') || 'Untitled')
-    if (!name) return
-    const withName = { ...doc, docName: name.endsWith('.wrdoc') ? name : `${name}.wrdoc` }
-    setDocName(withName.docName)
-    const file = toWriterFile(withName)
-    const blob = new Blob([serializeWriterFile(file)], { type: 'application/json' })
-    downloadBlob(blob, withName.docName)
-    autosaveDocument(withName)
-    setSaveStatus('saved', Date.now())
+  async function onSave() {
     close()
+    void runDiskSave('save', {
+      doc,
+      fileSession,
+      setSaveStatus,
+      setFileSession,
+      setDocName,
+      getLatestDoc: () => useEditorStore.getState().document,
+    })
+  }
+
+  async function onSaveAs() {
+    close()
+    void runDiskSave('saveAs', {
+      doc,
+      fileSession,
+      setSaveStatus,
+      setFileSession,
+      setDocName,
+      getLatestDoc: () => useEditorStore.getState().document,
+    })
   }
 
   async function onExport() {
     setBusy(true)
     try {
-      const ctx = createRenderContext(doc)
+      const exportParams: RenderParams = { activePageId: doc.activePageId, quality: 'high' }
+      const ctx = createRenderContext(doc, exportParams)
       const scene = await buildDocumentScene(ctx)
       const blob = await exportScene(ctx, scene, { format, dpi })
       const ext = format === 'jpg' ? 'jpg' : format
@@ -197,7 +220,13 @@ export function MenuBar() {
   }
 
   const saveLabel =
-    saveStatus === 'saved' ? 'Saved' : saveStatus === 'saving' ? 'Saving…' : 'Unsaved'
+    saveStatus.status === 'saved'
+      ? 'Saved'
+      : saveStatus.status === 'saving'
+        ? 'Saving…'
+        : saveStatus.status === 'idle'
+          ? 'Saved'
+          : 'Unsaved'
 
   return (
     <header className="flex shrink-0 items-center gap-0.5 border-b ui-border ui-chrome px-2 py-1">
@@ -224,7 +253,7 @@ export function MenuBar() {
       {/* File menu */}
       <MenuDrop label="File" open={activeMenu === 'file'} onToggle={() => toggle('file')} onClose={close}>
         <MenuItem label="New" shortcut="⌘N" onClick={() => { setShowTemplatePicker(true); close() }} />
-        <MenuItem label="Open…" shortcut="⌘O" onClick={() => { openRef.current?.click(); close() }} />
+        <MenuItem label="Open…" shortcut="⌘O" onClick={() => { void handleOpen(); close() }} />
         <Separator />
         <MenuItem label="Save" shortcut="⌘S" onClick={onSave} />
         <MenuItem label="Save As…" shortcut="⌘⇧S" onClick={onSaveAs} />
@@ -244,8 +273,12 @@ export function MenuBar() {
             type="button"
             className="block w-full px-3 py-1.5 text-left text-sm hover:bg-[var(--panel-muted)]"
             onClick={() => {
-              const loaded = loadAutosavedDocument(r.id)
-              if (loaded) replaceDocument(loaded)
+              void projectRepository.load(r.id).then((result) => {
+                if (!result.ok) return
+                const loaded = result.document
+                replaceDocument(loaded)
+                setFileSession({ handle: null, suggestedName: `${loaded.docName.replace(/\.wrdoc$/i, '')}.wrdoc` })
+              })
               close()
             }}
           >
@@ -369,8 +402,11 @@ export function MenuBar() {
           try {
             const text = await file.text()
             const parsed = parseWriterFile(text)
-            replaceDocument({ ...parsed.document, docName: file.name })
-            autosaveDocument({ ...parsed.document, docName: file.name })
+            const opened = { ...parsed.document, docName: file.name }
+            replaceDocument(opened)
+            // No FSA handle from <input> — clear any stale handle so Save picks a new file.
+            setFileSession({ handle: null, suggestedName: file.name })
+            void autosaveDocumentAsync(opened)
           } catch (err) {
             console.error(err)
             window.alert('Could not open document. Check that it is a valid .wrdoc file.')

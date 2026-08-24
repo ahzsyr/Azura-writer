@@ -6,17 +6,18 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useEditorStore } from '@/hooks/useEditorStore'
-import { createRenderContext } from '@/lib/worker/RenderBridge'
+import { createRenderContext, type RenderParams } from '@/lib/worker/RenderBridge'
 import { buildDocumentScene } from '@/lib/rendering/RenderingEngine'
-import { downloadBlob, exportScene, type ExportFormat } from '@/lib/export'
+import { downloadBlob, exportScene, exportBookPdf, type ExportFormat } from '@/lib/export'
 import { exportWritingAnimationVideo } from '@/lib/export/animation'
 import type { VideoExportFormat } from '@/lib/animation/types'
-import { toWriterFile, serializeWriterFile } from '@/lib/document'
+import { runDiskSave } from '@/lib/persistence'
 import {
   getPagePreset,
   listSocialExportResolutions,
   resolvePagePt,
 } from '@/lib/units'
+import { QUALITY_DPI } from '@/lib/rendering/qualityProfile'
 
 type ExportMode = 'static' | 'animated'
 type DurationMode = 'auto' | 'fixed'
@@ -26,6 +27,10 @@ const SOCIAL_RES = listSocialExportResolutions()
 export function ExportDialog() {
   const doc = useEditorStore((s) => s.document)
   const animation = useEditorStore((s) => s.animation)
+  const fileSession = useEditorStore((s) => s.fileSession)
+  const setFileSession = useEditorStore((s) => s.setFileSession)
+  const setSaveStatus = useEditorStore((s) => s.setSaveStatus)
+  const setDocName = useEditorStore((s) => s.setDocName)
   const [mode, setMode] = useState<ExportMode>('static')
   const [format, setFormat] = useState<ExportFormat>('png')
   const [videoFormat, setVideoFormat] = useState<VideoExportFormat>('mp4')
@@ -61,7 +66,20 @@ export function ExportDialog() {
 
   function resolveSize(): { width: number; height: number } {
     if (resPreset === 'page') {
-      return { width: pageSize.w, height: pageSize.h }
+      // Scale page points to production DPI; cap longest edge at 4096 for FFmpeg.wasm
+      const scale = QUALITY_DPI.production / 72
+      let w = Math.round(pageSize.w * scale)
+      let h = Math.round(pageSize.h * scale)
+      const maxEdge = 4096
+      if (Math.max(w, h) > maxEdge) {
+        const ratio = maxEdge / Math.max(w, h)
+        w = Math.round(w * ratio)
+        h = Math.round(h * ratio)
+      }
+      // Ensure even dimensions (required by libx264)
+      w = w % 2 === 0 ? w : w - 1
+      h = h % 2 === 0 ? h : h - 1
+      return { width: w, height: h }
     }
     const hit = SOCIAL_RES.find((r) => r.id === resPreset)
     if (hit) return { width: hit.width, height: hit.height }
@@ -78,30 +96,17 @@ export function ExportDialog() {
       const pages = exportScope === 'all' ? doc.pages : doc.pages.filter((p) => p.id === doc.activePageId)
 
       if (format === 'pdf' && pages.length > 1) {
-        // Multi-page PDF: render each page and append to a single PDF
-        const { PDFDocument } = await import('pdf-lib')
-        const mergedPdf = await PDFDocument.create()
-
-        for (const page of pages) {
-          const pageDoc = { ...doc, activePageId: page.id }
-          const ctx = createRenderContext(pageDoc)
-          const scene = await buildDocumentScene(ctx)
-          const blob = await exportScene(ctx, scene, { format: 'pdf', dpi })
-          const bytes = new Uint8Array(await blob.arrayBuffer())
-          const srcPdf = await PDFDocument.load(bytes)
-          const [srcPage] = await mergedPdf.copyPages(srcPdf, [0])
-          mergedPdf.addPage(srcPage)
-        }
-
-        const bytes = await mergedPdf.save()
-        const mergedBlob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' })
-        downloadBlob(mergedBlob, doc.docName.replace(/\.wrdoc$/, '') + '.pdf')
+        const blob = await exportBookPdf(doc, {
+          quality: 'production',
+          pageIds: pages.map((p) => p.id),
+        })
+        downloadBlob(blob, doc.docName.replace(/\.wrdoc$/, '') + '.pdf')
       } else if (pages.length > 1) {
         // Multi-page raster/SVG: download each page as a numbered file
         for (let i = 0; i < pages.length; i++) {
           const page = pages[i]!
           const pageDoc = { ...doc, activePageId: page.id }
-          const ctx = createRenderContext(pageDoc)
+          const ctx = createRenderContext(pageDoc, { quality: 'high' })
           const scene = await buildDocumentScene(ctx)
           const blob = await exportScene(ctx, scene, { format, dpi })
           downloadBlob(blob, `page-${String(i + 1).padStart(2, '0')}.${ext}`)
@@ -113,7 +118,7 @@ export function ExportDialog() {
         const pageDoc = pages.length === 1 && pages[0]!.id !== doc.activePageId
           ? { ...doc, activePageId: pages[0]!.id }
           : doc
-        const ctx = createRenderContext(pageDoc)
+        const ctx = createRenderContext(pageDoc, { quality: 'high' })
         const scene = await buildDocumentScene(ctx)
         const blob = await exportScene(ctx, scene, { format, dpi })
         downloadBlob(blob, `handwriting.${ext}`)
@@ -132,7 +137,7 @@ export function ExportDialog() {
     const ac = new AbortController()
     abortRef.current = ac
     try {
-      const ctx = createRenderContext(doc)
+      const ctx = createRenderContext(doc, { quality: 'production' })
       const scene = await buildDocumentScene(ctx)
       const { width, height } = resolveSize()
       const blob = await exportWritingAnimationVideo(ctx, scene, {
@@ -189,11 +194,14 @@ export function ExportDialog() {
   }
 
   function onSaveWrdoc() {
-    const file = toWriterFile(doc)
-    const blob = new Blob([serializeWriterFile(file)], {
-      type: 'application/json',
+    void runDiskSave('save', {
+      doc,
+      fileSession,
+      setSaveStatus,
+      setFileSession,
+      setDocName,
+      getLatestDoc: () => useEditorStore.getState().document,
     })
-    downloadBlob(blob, doc.docName.endsWith('.wrdoc') ? doc.docName : 'document.wrdoc')
   }
 
   return (
@@ -273,6 +281,7 @@ export function ExportDialog() {
               <SelectContent>
                 <SelectItem value="mp4">MP4 (H.264) — best compatibility</SelectItem>
                 <SelectItem value="webm">WebM — faster preview</SelectItem>
+                <SelectItem value="gif">GIF — universal, no audio</SelectItem>
               </SelectContent>
             </Select>
             {videoFormat === 'mp4' && (

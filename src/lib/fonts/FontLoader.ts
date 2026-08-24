@@ -86,6 +86,8 @@ export function createFontRegistry(): FontRegistry {
       return loaded
     },
     async loadCustom(id, name, dataUrl) {
+      const existing = cache.get(id)
+      if (existing) return existing
       const bytes = dataUrlToBuffer(dataUrl)
       const ot = parseOpenType(bytes.slice(0))
       const asset: FontAsset = { id, family: name, label: name, url: dataUrl }

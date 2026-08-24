@@ -41,11 +41,11 @@ describe('book + wrdoc v2', () => {
     expect(doc.pages[0]!.locked).toBe(false)
   })
 
-  it('writes version 3 and round-trips', () => {
+  it('writes version 4 and round-trips', () => {
     const file = toWriterFile(createDefaultDocument())
-    expect(file.version).toBe(3)
+    expect(file.version).toBe(4)
     const again = parseWriterFile(serializeWriterFile(file))
-    expect(again.version).toBe(3)
+    expect(again.version).toBe(4)
     expect(again.document.book.id).toBe(file.document.book.id)
     expect(again.document.blocks[0]!.style.fontId).toBe('amiri')
   })

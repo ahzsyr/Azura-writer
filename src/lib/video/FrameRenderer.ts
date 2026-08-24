@@ -3,7 +3,7 @@
  * Scene → SVG once → reveal timeline → canvas frames (no per-frame HarfBuzz).
  */
 
-import type { RenderContext } from '@/lib/rendering/RenderContext'
+import type { RenderContext, QualityTier } from '@/lib/rendering/RenderContext'
 import type { DocumentScene } from '@/types/SceneGraph'
 import { SvgRenderer } from '@/lib/rendering/SvgRenderer'
 import type { WritingAnimationExportOptions } from '@/lib/animation/types'
@@ -13,6 +13,10 @@ import {
   type PreparedAnimation,
 } from '@/lib/animation/AnimationRenderer'
 import { stripPaperTexture } from '@/lib/export/svgRaster'
+import {
+  strokeRevealLayer,
+  type PreparedStrokeLayer,
+} from '@/lib/animation/StrokeRevealLayer'
 
 export type AnimationFrameHandler = (args: {
   canvas: HTMLCanvasElement
@@ -36,6 +40,8 @@ export type PreparedExport = {
   prepared: PreparedAnimation
   totalFrames: number
   fps: number
+  /** Stroke-path layer data; present when quality is 'high' or 'production'. */
+  strokeLayer?: PreparedStrokeLayer
 }
 
 /** Prepare offscreen SVG + reveal schedule from a finished DocumentScene. */
@@ -43,6 +49,7 @@ export async function prepareAnimationExport(
   ctx: RenderContext,
   scene: DocumentScene,
   options: WritingAnimationExportOptions,
+  quality?: QualityTier,
 ): Promise<PreparedExport> {
   throwIfAborted(options.signal)
   if (typeof document === 'undefined') {
@@ -65,7 +72,15 @@ export async function prepareAnimationExport(
   })
   const fps = prepared.fps
   const totalFrames = totalFramesForDuration(prepared.durationMs, fps)
-  return { prepared, totalFrames, fps }
+
+  // D1: prepare stroke-path layer for high/production quality
+  const effectiveQuality = quality ?? ctx.settings.quality
+  const strokeLayer: PreparedStrokeLayer | undefined =
+    effectiveQuality === 'high' || effectiveQuality === 'production'
+      ? strokeRevealLayer.prepare(markup, prepared.width, prepared.height)
+      : undefined
+
+  return { prepared, totalFrames, fps, strokeLayer }
 }
 
 /**
@@ -85,7 +100,16 @@ export async function forEachAnimationFrame(
     throwIfAborted(options.signal)
     const timeMs = (frame / fps) * 1000
     const t = Math.min(timeMs, prepared.schedule.durationMs || timeMs)
-    const canvas = await animationRenderer.renderFrame(prepared, t, options.signal)
+    let canvas = await animationRenderer.renderFrame(prepared, t, options.signal)
+    // D1: composite stroke-path layer on top of clip-reveal canvas
+    if (preparedExport.strokeLayer) {
+      canvas = strokeRevealLayer.compositeFrame(
+        canvas,
+        preparedExport.strokeLayer,
+        t,
+        prepared.durationMs,
+      )
+    }
     await onFrame({ canvas, frame, totalFrames, timeMs: t, prepared })
 
     const local = (frame + 1) / totalFrames
@@ -103,6 +127,9 @@ export async function forEachAnimationFrame(
 
 export function disposeAnimationExport(preparedExport: PreparedExport): void {
   animationRenderer.dispose(preparedExport.prepared)
+  if (preparedExport.strokeLayer) {
+    strokeRevealLayer.dispose(preparedExport.strokeLayer)
+  }
 }
 
 /** Canvas → PNG bytes (Uint8Array) for FFmpeg virtual FS. */

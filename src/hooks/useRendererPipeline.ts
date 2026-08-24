@@ -2,7 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useEditorStore } from '@/hooks/useEditorStore'
-import { createMainThreadRenderBridge } from '@/lib/worker/RenderBridge'
+import {
+  createMainThreadRenderBridge,
+} from '@/lib/worker/RenderBridge'
+import type { RenderParams } from '@/lib/worker/RenderBridge'
 import { createFontRegistry } from '@/lib/fonts/FontLoader'
 import { isHarfBuzzReady, preloadHarfBuzz } from '@/lib/typography/HarfBuzz'
 import type { WriterDocument } from '@/lib/document'
@@ -116,6 +119,9 @@ export function useRendererPipeline() {
   const setInkBounds = useEditorStore((s) => s.setInkBounds)
   const setBlockBoundsMap = useEditorStore((s) => s.setBlockBoundsMap)
   const setDiagnosticsView = useEditorStore((s) => s.setDiagnosticsView)
+  // Main-thread bridge: HarfBuzz joins Arabic correctly.
+  // Worker bridge is available but historically fell back to unjoined glyphs when
+  // HB could not load without `document` — keep main thread as the editor path.
   const bridge = useMemo(() => createMainThreadRenderBridge(), [])
   const fonts = useMemo(() => createFontRegistry(), [])
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -167,11 +173,18 @@ export function useRendererPipeline() {
       const t0 = performance.now()
       try {
         for (const f of document.customFonts) {
-          await fonts.loadCustom(f.id, f.name, f.dataUrl)
+          // Skip re-decode/parse when already loaded — critical on Safari.
+          if (!fonts.get(f.id)) {
+            await fonts.loadCustom(f.id, f.name, f.dataUrl)
+          }
         }
         await fonts.load(document.fontId)
         await preloadHarfBuzz()
-        const scene = await bridge.buildScene(document)
+        const renderParams: RenderParams = {
+          activePageId: document.activePageId,
+          quality: 'high',
+        }
+        const scene = await bridge.buildScene(document, renderParams)
         const out = await bridge.render(scene, document)
         // Only the latest scheduled render may commit — avoids stale typography.
         if (gen !== renderGenRef.current) return

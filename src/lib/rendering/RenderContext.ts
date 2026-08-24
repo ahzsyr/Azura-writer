@@ -12,9 +12,18 @@ export type RendererCapabilities = {
   supportsGPU: boolean
 }
 
+/**
+ * Render quality tier — controls effect intensity, DPI, and animation fidelity.
+ * draft      → 72 DPI, effects at 25% — fast preview
+ * standard   → 96 DPI, effects at 65% — editor default
+ * high       → 144 DPI, effects at 100% — export quality
+ * production → 300 DPI, effects at 100% — maximum fidelity for print/video
+ */
+export type QualityTier = 'draft' | 'standard' | 'high' | 'production'
+
 export type RenderSettings = {
   showDiagnostics: boolean
-  quality: 'draft' | 'high'
+  quality: QualityTier
 }
 
 export type RenderContext = {

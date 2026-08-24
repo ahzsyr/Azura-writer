@@ -1,0 +1,120 @@
+---
+description: AZURA document model rules — WriterDocument vs EditorSession, cascade, history, and asset handling
+alwaysApply: true
+---
+
+# AZURA — Document Model
+
+## The two types
+
+### `WriterDocument` — persisted truth
+
+`WriterDocument` is the unit of storage and interchange. It contains only data that must
+survive a page reload. Its `blocks[]` are authoritative for all rendering.
+
+**Do not add session or UI state to `WriterDocument`.**
+**Do not read `WriterDocument` root projection fields (`fontId`, `text`, `effects`, etc.)
+for rendering in v4 — use the active block's fields instead.**
+
+### `EditorSession` — derived projection
+
+`EditorSession` and `EditorSession.projection` are derived from the active block.
+They are never persisted and never serialized into `.wrdoc`.
+
+```ts
+// projection is re-derived on activateBlock — never write it to .wrdoc
+type EditorSessionProjection = {
+  text?: string
+  fontId?: string
+  penId?: string
+  effects?: DocEffectStep[]
+  layout?: LayoutSettings
+  writingMotion?: WritingMotionConfig
+  blockTransform?: BlockTransform
+  textDirection?: 'rtl' | 'ltr'
+}
+```
+
+UI inspectors may **read** `session.projection` for display. They must never treat it as
+authoritative for persistence or rendering.
+
+## Block instance rule
+
+> Persisted block fields are authoritative for existing content.
+> `book.defaults` is only used when creating new blocks or when the user explicitly applies defaults.
+
+After block creation, a block does **not** depend on `book.defaults` for rendering.
+
+```
+book.defaults.fontId = "amiri"
+block.style.fontId   = "noto-naskh"   ← authoritative
+
+book.defaults.fontId changed to "noto-kufi"
+→ block.style.fontId still = "noto-naskh"   ← must not change
+```
+
+## `book.defaults` rules
+
+- `book.defaults` mutates only when the user's **explicit intent** is "Set as book default".
+- No editor action (`setFontId`, `setPenId`, `setLayout`, …) may change `book.defaults` as a
+  side effect of editing a block.
+- `book.defaults` is used as a seed at `createBlock` time and when the user explicitly applies
+  defaults to selected blocks.
+
+## No implicit multi-block mutations
+
+No block mutation may implicitly mutate another block.
+Multi-block style changes must be explicit batch operations:
+
+- `applyStyleToSelection(target: 'selected' | 'all')`
+- "Apply to all" button
+- User-initiated "Reset to default"
+
+There is no live inheritance. Changing one block never silently changes another.
+
+## History (undo/redo)
+
+Undo/redo (`past[]`, `future[]`) stores **`WriterDocument` snapshots only**.
+
+**Must push a history entry:**
+- Any mutation of `blocks[]` content, style, motion, effects, or transform
+- Any mutation of `pages[]` structure or paper settings
+- Any mutation of `book.defaults` (only possible via explicit intent)
+
+**Must NOT push a history entry:**
+- `activateBlock` / selection change
+- Zoom, scroll, panel collapse/expand
+- Dialog open/close (`showTemplatePicker`, `showShortcutsHelp`, …)
+- `saveStatus` / `isRendering` / `lastSavedAt` updates
+- Guide visibility toggle (show/hide grid, rulers, safe area, etc.)
+- `EditorSession.projection` refresh
+
+## Persistence layers
+
+| Use case | Store |
+|----------|-------|
+| Document content (JSON without blobs) | IndexedDB via `ProjectRepository` |
+| Binary assets (signatures, fonts, textures) | IndexedDB via `AssetRepository` |
+| UI prefs (theme, zoom, panel state, first-launch) | localStorage |
+| Portable interchange | `.wrdoc` (self-contained, assets inlined on export) |
+
+**Documents store `AssetRef`, not base64 data URLs:**
+
+```ts
+type AssetRef = { assetId: string }
+type CustomFontRef = { id: string; family: string; assetId: string }
+```
+
+The asset resolver (in `AssetRepository`) produces a URL for the renderer.
+In Phase A, the resolver may return a data URL as a compatibility adapter.
+The data URL must be the resolver's **output**, not stored on `WriterDocument`.
+
+**Zustand slices must not call IndexedDB directly.**
+All persistence goes through `ProjectRepository` / `AssetRepository`.
+
+## Zustand / `src/lib` boundary
+
+Business logic and document algorithms belong in `src/lib/document/`.
+Zustand slices coordinate application state; they do not own document algorithms.
+
+If a function does not touch Zustand state, it belongs in `src/lib`, not in a slice.

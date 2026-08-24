@@ -1,0 +1,59 @@
+---
+description: AZURA rendering pipeline freeze — never rewrite the engine, only extend it
+alwaysApply: true
+---
+
+# AZURA — Pipeline Freeze
+
+AZURA Writer is a **programmable Arabic handwriting rendering engine** with a studio around it.
+The rendering pipeline is technically sound. Enhance at documented extension points; do not replace.
+
+## Frozen modules — do not rewrite or redesign
+
+- `src/lib/typography/TextEngine.ts`
+- `src/lib/typography/HarfBuzz.ts`
+- `src/lib/typography/GlyphClassification.ts`
+- `src/lib/motion/WritingMotionEngine.ts`
+- `src/lib/effects/EffectGraph.ts`
+- `src/lib/paper/Engine.ts`
+- `src/types/SceneGraph.ts` (DocumentScene / Geometry / Material types)
+- `src/lib/worker/RenderBridge.ts` (the contract — implementations may be added)
+- `src/lib/animation/AnimationRenderer.ts`
+- `src/lib/rendering/SvgRenderer.ts`
+
+If a bug is found in any of the above, fix it **in place** — do not refactor the surrounding structure.
+
+## Renderer input contract
+
+```
+RenderBridge.buildScene(doc: WriterDocument, params: RenderParams)
+```
+
+No renderer, no render hook, no Zustand slice, and no exported function may read `EditorSession`,
+`EditorSession.projection`, or any other Zustand session state as rendering input.
+Render input is always `WriterDocument` + explicit `RenderParams`:
+
+```ts
+type RenderParams = {
+  activePageId: string
+  quality: 'draft' | 'high'
+  animationTimeMs?: number
+}
+```
+
+`documentForBlock` in `RenderingEngine.ts` is an **engine adapter** — it reads `WriterDocument` + a
+block directly. It must not be given Zustand state.
+
+## Pipeline extension points
+
+New capabilities must plug in at the documented extension points (see `ARCHITECTURE.md`):
+
+| Phase | Where |
+|-------|-------|
+| Worker rendering | `WorkerRenderBridge` implementing `RenderBridge` |
+| Bidi layout | Before `LayoutEngine`, after Unicode normalization |
+| Word wrap | Replace `LayoutEngine.softWrap` with word-boundary version |
+| Stroke animation | New `StrokeRevealLayer` composing with `writingReveal` |
+| Quality tiers | `RenderContext.settings.quality` (already `'draft' | 'high'`) |
+| Book PDF | Multi-page iteration over `DocumentScene` per page |
+| Cloud storage | `CloudRepository` implementing `ProjectRepository` |

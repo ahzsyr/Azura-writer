@@ -2,7 +2,6 @@
 
 import { create } from 'zustand'
 import {
-  activateBlock,
   applyStyleToBlocks,
   blocksOnPage,
   cloneBlock,
@@ -21,16 +20,19 @@ import {
   formatWriterLabel,
   isPageLocked,
   movePage,
+  projectionFromBlock,
+  projectBlockOntoDocument,
   renamePage as renamePageInDoc,
   reorderBlocksDocumentOrder as reorderBlocksDocumentOrderInDoc,
   reorderBlocksOnPage as reorderBlocksOnPageInDoc,
+  sessionFromDocument,
   setPageLocked as setPageLockedInDoc,
   setPageVisible as setPageVisibleInDoc,
   styleFromDocument,
-  syncActiveBlock,
   touchBookModified,
   updateBlocksByIds,
   updateBookMeta,
+  type EditorSession,
   type PageGuidesOverrides,
   type BlockTransform,
   type CopiedBlockStyle,
@@ -40,6 +42,7 @@ import {
   type WritingMotionPreset,
   type WriterBlock,
   type WriterDocument,
+  type WriterHandProfile,
 } from '@/lib/document'
 import type { InkEditorLayer } from '@/lib/rendering/RenderContext'
 import { color, opacity, pt, getPagePreset, type PageSizeName } from '@/lib/units'
@@ -59,60 +62,36 @@ import { createDocumentFromTemplate, extractTemplateFromDocument } from '@/lib/d
 import type { TemplateCategory } from '@/lib/document/template'
 import { getTemplate } from '@/lib/templates/registry'
 import { getUserTemplate, saveUserTemplate } from '@/lib/templates/userTemplates'
+import { importCsvIntoDocument } from '@/lib/batch/importCsv'
+import type { CsvNormalizedRow } from '@/lib/batch/csvParse'
 
 type HistoryEntry = WriterDocument
 
-export type NavSection =
-  | 'book'
-  | 'pages'
-  | 'text'
-  | 'elements'
-  | 'font'
-  | 'pen'
-  | 'motion'
-  | 'effects'
-  | 'paper'
-  | 'layout'
-  | 'view'
-  | 'export'
-  | 'print'
-  | 'project'
-  | 'templates'
-
-export type SelectionTarget = 'block' | 'paper' | 'effect'
-export type ApplyTarget = 'selected' | 'all'
-export type EffectsApplyMode = 'replace' | 'merge'
-
-export type AnimationState = {
-  playing: boolean
-  speed: number
-  pauseBetweenLines: boolean
-  naturalPauses: boolean
-  progress: number
-  /**
-   * Harakat reveal order.
-   * - afterLetters (default): write all base glyphs, then all diacritics
-   * - withCharacter: each diacritic follows its base letter
-   */
-  diacriticMode: 'afterLetters' | 'withCharacter'
-  /** Fraction of baseDelayMs used for diacritic (harakat) glyphs. 0–1. Default 0.3. */
-  diacriticDelay: number
-  /** Extra pause after each completed letter unit (base + diacritics). 0 = off. Default 0. */
-  letterDelay: number
-  /** Multiplier for inter-word pauses. Default 1. */
-  wordPause: number
-  /** Multiplier for inter-line pauses. Default 1. */
-  linePause: number
-  /** Writing acceleration: 0 = constant, 1 = strong speedup. Default 0. */
-  acceleration: number
-  /** Natural speed variation (micro-rhythm). 0 = none, 1 = strong. Default 0.15. */
-  naturalVariation: number
-}
-
-export type SaveStatus = 'saved' | 'saving' | 'unsaved'
+export type {
+  NavSection,
+  SelectionTarget,
+  ApplyTarget,
+  EffectsApplyMode,
+  AnimationState,
+  SaveStatus,
+} from './slices/types'
+import type {
+  AnimationState,
+  ApplyTarget,
+  EffectsApplyMode,
+  NavSection,
+  SaveStatus,
+  SelectionTarget,
+} from './slices/types'
 
 type EditorState = {
   document: WriterDocument
+  /**
+   * Active-block projection for UI inspectors.
+   * Derived from the active block. Never serialized to .wrdoc.
+   * The renderer must not read session — it reads WriterDocument + block directly.
+   */
+  session: EditorSession
   past: HistoryEntry[]
   future: HistoryEntry[]
   svgMarkup: string
@@ -154,11 +133,14 @@ type EditorState = {
   copiedBlocks: WriterBlock[] | null
   canvasFocused: boolean
   saveStatus: SaveStatus
+  /** @deprecated Access via saveStatus.lastSuccessfulSaveAt when status === 'saved'. */
   lastSavedAt: number | null
   /** Pre-gesture document snapshot for one-undo-per-drag transforms */
   transformBaseline: WriterDocument | null
   showShortcutsHelp: boolean
   showTemplatePicker: boolean
+  /** Retained FSA file handle for in-place Save. Null if opened via fallback or not yet saved. */
+  fileSession: import('@/lib/persistence/fileHandle').WrdocFileSession
 
   setText: (text: string) => void
   setTextDirection: (dir: 'rtl' | 'ltr') => void
@@ -295,6 +277,8 @@ type EditorState = {
   setCanvasFocused: (v: boolean) => void
   saveMotionProfile: (name: string) => void
   loadMotionProfile: (id: string) => void
+  saveHandProfile: (name: string) => void
+  applyHandProfile: (id: string, target: 'selected' | 'new-blocks') => void
   saveCustomStyle: (name: string) => void
   loadCustomStyle: (id: string) => void
   undo: () => void
@@ -309,22 +293,33 @@ type EditorState = {
   setError: (e: string | null) => void
   replaceDocument: (doc: WriterDocument) => void
   markUnsaved: () => void
-  setSaveStatus: (status: SaveStatus, lastSavedAt?: number | null) => void
+  setSaveStatus: (status: SaveStatus) => void
   setShowShortcutsHelp: (v: boolean) => void
+  setFileSession: (session: import('@/lib/persistence/fileHandle').WrdocFileSession) => void
+  importCsvPages: (rows: import('@/lib/batch/csvParse').CsvNormalizedRow[]) => void
   reorderBlocksOnPage: (orderedIds: string[]) => void
   /** Reorder text boxes in document/write order (index 0 = writes first). */
   reorderTextBoxes: (orderedIds: string[]) => void
 }
 
+/** Max undo/redo snapshots. Keep modest — each entry retains a full document graph. */
+const HISTORY_LIMIT = 25
+
 function pushHistory(state: EditorState, next: WriterDocument): Partial<EditorState> {
+  const doc = { ...next, book: touchBookModified(next.book) }
+  const activeBlock = doc.blocks.find((b) => b.id === doc.activeBlockId) ?? doc.blocks[0]
+  const session: EditorSession = {
+    ...state.session,
+    activeBlockId: doc.activeBlockId,
+    activePageId: doc.activePageId,
+    projection: activeBlock ? projectionFromBlock(activeBlock) : state.session.projection,
+  }
   return {
-    document: {
-      ...next,
-      book: touchBookModified(next.book),
-    },
-    past: [...state.past.slice(-49), state.document],
+    document: doc,
+    session,
+    past: [...state.past.slice(-(HISTORY_LIMIT - 1)), state.document],
     future: [],
-    saveStatus: 'unsaved' as const,
+    saveStatus: { status: 'dirty' } satisfies SaveStatus,
   }
 }
 
@@ -363,19 +358,22 @@ function targetIds(s: EditorState, target: ApplyTarget = 'selected'): string[] {
       : []
 }
 
-function commitStyleDoc(s: EditorState, next: WriterDocument): WriterDocument {
-  let doc = syncActiveBlock(markCustomStyle(next))
+/**
+ * Apply a per-block patcher to the currently targeted block(s).
+ * Replaces the root-field → syncActiveBlock → block write path (v4 architecture).
+ * When syncSelectedStyle is on, the active block's complete style is propagated
+ * to all selected blocks after the patcher runs.
+ */
+function patchSelectedBlocks(
+  s: EditorState,
+  patcher: (b: WriterBlock) => WriterBlock,
+): WriterDocument {
+  const ids = targetIds(s)
+  let doc = updateBlocksByIds(markCustomStyle(s.document), ids, patcher)
   if (s.syncSelectedStyle) {
-    const ids = targetIds(s, 'selected')
     const active = doc.blocks.find((b) => b.id === doc.activeBlockId)
     if (active && ids.length > 1) {
-      doc = applyStyleToBlocks(
-        doc,
-        ids,
-        active.style,
-        active.writingMotion,
-        active.effects,
-      )
+      doc = applyStyleToBlocks(doc, ids, active.style, active.writingMotion, active.effects)
     }
   }
   return doc
@@ -385,6 +383,7 @@ const initialDoc = createDefaultDocument()
 
 export const useEditorStore = create<EditorState>((set, get) => ({
   document: initialDoc,
+  session: sessionFromDocument(initialDoc),
   past: [],
   future: [],
   svgMarkup: '',
@@ -431,73 +430,88 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   copiedStyle: null,
   copiedBlocks: null,
   canvasFocused: false,
-  saveStatus: 'saved',
+  saveStatus: { status: 'idle' } satisfies SaveStatus,
   lastSavedAt: null,
   transformBaseline: null,
   showShortcutsHelp: false,
   showTemplatePicker: false,
+  fileSession: { handle: null, suggestedName: 'document.wrdoc' },
 
   setText: (text) =>
     set((s) => {
-      const next = markCustomStyle({ ...s.document, text })
-      return pushHistory(s, syncActiveBlock(next))
+      const activeId = s.document.activeBlockId
+      const next = markCustomStyle(
+        updateBlocksByIds(s.document, [activeId], (b) =>
+          'text' in b ? { ...b, text } : b,
+        ),
+      )
+      return pushHistory(s, next)
     }),
   setTextDirection: (textDirection) =>
-    set((s) => pushHistory(s, commitStyleDoc(s, { ...s.document, textDirection }))),
+    set((s) => pushHistory(s, patchSelectedBlocks(s, (b) => ({
+      ...b,
+      style: { ...b.style, textDirection },
+    })))),
   setFontId: (fontId) =>
-    set((s) => pushHistory(s, commitStyleDoc(s, { ...s.document, fontId }))),
+    set((s) => pushHistory(s, patchSelectedBlocks(s, (b) => ({
+      ...b,
+      style: { ...b.style, fontId },
+    })))),
   setPenId: (penId) =>
     set((s) => {
       const pen = getPenPreset(penId)
-      return pushHistory(
-        s,
-        commitStyleDoc(s, {
-          ...s.document,
-          penId,
-          penParamOverrides: {},
-          effects: effectsFromPen(pen),
-          layout: {
-            ...s.document.layout,
-            inkColor: color(pen.material.color as string),
-          },
-        }),
-      )
+      const inkColor = color(pen.material.color as string)
+      return pushHistory(s, patchSelectedBlocks(s, (b) => ({
+        ...b,
+        style: { ...b.style, penId, penParamOverrides: {}, inkColor },
+        effects: effectsFromPen(pen),
+      })))
     }),
   setPaperId: (paperId) =>
     set((s) => pushHistory(s, markCustomStyle({ ...s.document, paperId }))),
   setLayout: (partial) =>
-    set((s) =>
-      pushHistory(
-        s,
-        commitStyleDoc(s, {
-          ...s.document,
-          layout: { ...s.document.layout, ...partial },
-        }),
-      ),
-    ),
+    set((s) => {
+      // writingSpeed stays on root layout (document-level, not per-block)
+      const docPatch = partial.writingSpeed !== undefined
+        ? { layout: { ...s.document.layout, writingSpeed: partial.writingSpeed } }
+        : {}
+      const doc = patchSelectedBlocks(s, (b) => ({
+        ...b,
+        style: {
+          ...b.style,
+          ...(partial.fontSize !== undefined && { fontSize: partial.fontSize }),
+          ...(partial.letterSpacing !== undefined && { letterSpacing: partial.letterSpacing }),
+          ...(partial.lineSpacing !== undefined && { lineSpacing: partial.lineSpacing }),
+          ...(partial.penPressure !== undefined && { penPressure: partial.penPressure }),
+          ...(partial.inkColor !== undefined && { inkColor: partial.inkColor }),
+          ...(partial.opacity !== undefined && { opacity: partial.opacity }),
+          ...(partial.arabicMarks !== undefined && { arabicMarks: partial.arabicMarks }),
+        },
+      }))
+      return pushHistory(s, { ...doc, ...docPatch })
+    }),
   setBlockTransform: (partial) =>
     set((s) => {
       if (isPageLocked(s.document)) return s
+      const activeId = s.document.activeBlockId
       const snapOn = s.snapToGrid
+      const current =
+        s.document.blocks.find((b) => b.id === activeId)?.blockTransform ??
+        s.document.blockTransform
       const next = {
-        ...s.document.blockTransform,
+        ...current,
         ...partial,
-        xPt:
-          partial.xPt != null
-            ? snap(partial.xPt, snapOn)
-            : s.document.blockTransform.xPt,
-        yPt:
-          partial.yPt != null
-            ? snap(partial.yPt, snapOn)
-            : s.document.blockTransform.yPt,
-        scale: Math.max(0.5, Math.min(2, partial.scale ?? s.document.blockTransform.scale)),
-        rotationDeg: Math.max(
-          -45,
-          Math.min(45, partial.rotationDeg ?? s.document.blockTransform.rotationDeg),
-        ),
+        xPt: partial.xPt != null ? snap(partial.xPt, snapOn) : current.xPt,
+        yPt: partial.yPt != null ? snap(partial.yPt, snapOn) : current.yPt,
+        scale: Math.max(0.5, Math.min(2, partial.scale ?? current.scale)),
+        rotationDeg: Math.max(-45, Math.min(45, partial.rotationDeg ?? current.rotationDeg)),
       }
+      const doc = updateBlocksByIds(s.document, [activeId], (b) => ({
+        ...b,
+        blockTransform: next,
+      }))
       return {
-        document: syncActiveBlock({ ...s.document, blockTransform: next }),
+        document: { ...doc, blockTransform: next },
         selectionTarget: 'block' as const,
         selectedBlock: true,
       }
@@ -574,10 +588,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => {
       if (!s.transformBaseline) return s
       return {
-        past: [...s.past.slice(-49), s.transformBaseline],
+        past: [...s.past.slice(-(HISTORY_LIMIT - 1)), s.transformBaseline],
         future: [],
         transformBaseline: null,
-        saveStatus: 'unsaved' as const,
+        saveStatus: { status: 'dirty' } satisfies SaveStatus,
         document: {
           ...s.document,
           book: touchBookModified(s.document.book),
@@ -616,19 +630,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return pushHistory(s, next)
     }),
   setPenOverride: (key, value) =>
-    set((s) => {
-      const effects = s.document.effects.map((e) =>
-        e.type === key ? { ...e, amount: value } : e,
-      )
-      return pushHistory(
-        s,
-        commitStyleDoc(s, {
-          ...s.document,
-          penParamOverrides: { ...s.document.penParamOverrides, [key]: value },
-          effects,
-        }),
-      )
-    }),
+    set((s) => pushHistory(s, patchSelectedBlocks(s, (b) => ({
+      ...b,
+      style: { ...b.style, penParamOverrides: { ...b.style.penParamOverrides, [key]: value } },
+      effects: b.effects.map((e) => e.type === key ? { ...e, amount: value } : e),
+    })))),
   setPaperOverrides: (partial) =>
     set((s) =>
       pushHistory(s, {
@@ -658,35 +664,36 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }),
     ),
   addCustomFont: (id, name, dataUrl) =>
-    set((s) =>
-      pushHistory(
-        s,
-        commitStyleDoc(s, {
-          ...s.document,
-          customFonts: [...s.document.customFonts, { id, name, dataUrl }],
-          fontId: id,
-        }),
-      ),
-    ),
+    set((s) => {
+      const doc = { ...s.document, customFonts: [...s.document.customFonts, { id, name, dataUrl }] }
+      const ids = targetIds(s)
+      const next = updateBlocksByIds(markCustomStyle(doc), ids, (b) => ({
+        ...b,
+        style: { ...b.style, fontId: id },
+      }))
+      return pushHistory(s, next)
+    }),
   applyPartial: (partial) =>
-    set((s) =>
-      pushHistory(
-        s,
-        commitStyleDoc(s, {
-          ...s.document,
-          ...partial,
-          layout: partial.layout
-            ? { ...s.document.layout, ...partial.layout }
-            : s.document.layout,
-          blockTransform: partial.blockTransform
-            ? { ...s.document.blockTransform, ...partial.blockTransform }
-            : s.document.blockTransform,
-          writingMotion: partial.writingMotion
-            ? { ...s.document.writingMotion, ...partial.writingMotion }
-            : s.document.writingMotion,
-        }),
-      ),
-    ),
+    set((s) => {
+      const merged = {
+        ...s.document,
+        ...partial,
+        layout: partial.layout ? { ...s.document.layout, ...partial.layout } : s.document.layout,
+        blockTransform: partial.blockTransform
+          ? { ...s.document.blockTransform, ...partial.blockTransform }
+          : s.document.blockTransform,
+        writingMotion: partial.writingMotion
+          ? { ...s.document.writingMotion, ...partial.writingMotion }
+          : s.document.writingMotion,
+      }
+      const presetStyle = styleFromDocument(merged)
+      return pushHistory(s, patchSelectedBlocks(s, (b) => ({
+        ...b,
+        style: { ...b.style, ...presetStyle },
+        writingMotion: cloneMotion(merged.writingMotion),
+        ...(partial.effects && { effects: cloneEffects(partial.effects) }),
+      })))
+    }),
   setSelectedBlock: (selectedBlock) =>
     set((s) => ({
       selectedBlock,
@@ -737,8 +744,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setDiagnosticsView: (glyphCount, lastRenderMs) => set({ glyphCount, lastRenderMs }),
   setWritingMotion: (partial) =>
     set((s) => {
+      const activeBlock =
+        s.document.blocks.find((b) => b.id === s.document.activeBlockId) ?? s.document.blocks[0]
+      const baseMotion = activeBlock?.writingMotion ?? s.document.writingMotion
       const writingMotion = {
-        ...s.document.writingMotion,
+        ...baseMotion,
         ...partial,
         preset: (partial.preset ?? 'custom') as WritingMotionPreset,
       }
@@ -754,108 +764,82 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       ) {
         writingMotion.preset = 'custom'
       }
-      return pushHistory(
-        s,
-        commitStyleDoc(s, {
-          ...s.document,
-          writingMotion,
-          layout: {
-            ...s.document.layout,
-            randomness: writingMotion.amount,
-            seed: writingMotion.seed,
-          },
-        }),
-      )
+      return pushHistory(s, patchSelectedBlocks(s, (b) => ({
+        ...b,
+        writingMotion: cloneMotion(writingMotion),
+      })))
     }),
   setWritingMotionPreset: (preset) =>
     set((s) => {
+      const activeBlock =
+        s.document.blocks.find((b) => b.id === s.document.activeBlockId) ?? s.document.blocks[0]
+      const baseSeed = activeBlock?.writingMotion.seed ?? s.document.writingMotion.seed
       const writingMotion = applyMotionPreset(
         preset === 'custom' ? 'natural' : preset,
-        s.document.writingMotion.seed,
+        baseSeed,
       )
       if (preset === 'custom') writingMotion.preset = 'custom'
-      return pushHistory(
-        s,
-        commitStyleDoc(s, {
-          ...s.document,
-          writingMotion,
-          layout: {
-            ...s.document.layout,
-            randomness: writingMotion.amount,
-            seed: writingMotion.seed,
-          },
-        }),
-      )
+      return pushHistory(s, patchSelectedBlocks(s, (b) => ({
+        ...b,
+        writingMotion: cloneMotion(writingMotion),
+      })))
     }),
   randomizeMotionSeed: () =>
     set((s) => {
       const seed = Math.floor(Math.random() * 9998) + 1
-      return pushHistory(
-        s,
-        commitStyleDoc(s, {
-          ...s.document,
-          writingMotion: { ...s.document.writingMotion, seed },
-          layout: { ...s.document.layout, seed },
-        }),
-      )
+      return pushHistory(s, patchSelectedBlocks(s, (b) => ({
+        ...b,
+        writingMotion: { ...b.writingMotion, seed },
+      })))
     }),
   setEffects: (effects) =>
-    set((s) => pushHistory(s, commitStyleDoc(s, { ...s.document, effects }))),
+    set((s) => pushHistory(s, patchSelectedBlocks(s, (b) => ({
+      ...b,
+      effects: cloneEffects(effects),
+    })))),
   updateEffect: (id, partial) =>
-    set((s) =>
-      pushHistory(
-        s,
-        commitStyleDoc(s, {
-          ...s.document,
-          effects: s.document.effects.map((e) => (e.id === id ? { ...e, ...partial } : e)),
-        }),
-      ),
-    ),
+    set((s) => pushHistory(s, patchSelectedBlocks(s, (b) => ({
+      ...b,
+      effects: b.effects.map((e) => (e.id === id ? { ...e, ...partial } : e)),
+    })))),
   addEffect: (type, amount = 0.4) =>
-    set((s) =>
-      pushHistory(
-        s,
-        commitStyleDoc(s, {
-          ...s.document,
-          effects: [
-            ...s.document.effects,
-            { id: nextEffectId(type), type, amount, enabled: true },
-          ],
-        }),
-      ),
-    ),
+    set((s) => pushHistory(s, patchSelectedBlocks(s, (b) => ({
+      ...b,
+      effects: [...b.effects, { id: nextEffectId(type), type, amount, enabled: true }],
+    })))),
   removeEffect: (id) =>
-    set((s) =>
-      pushHistory(
-        s,
-        commitStyleDoc(s, {
-          ...s.document,
-          effects: s.document.effects.filter((e) => e.id !== id),
-        }),
-      ),
-    ),
+    set((s) => pushHistory(s, patchSelectedBlocks(s, (b) => ({
+      ...b,
+      effects: b.effects.filter((e) => e.id !== id),
+    })))),
   duplicateEffect: (id) =>
-    set((s) => {
-      const src = s.document.effects.find((e) => e.id === id)
-      if (!src) return s
+    set((s) => pushHistory(s, patchSelectedBlocks(s, (b) => {
+      const src = b.effects.find((e) => e.id === id)
+      if (!src) return b
       const copy = { ...src, id: nextEffectId(src.type) }
-      const idx = s.document.effects.findIndex((e) => e.id === id)
-      const effects = [...s.document.effects]
+      const idx = b.effects.findIndex((e) => e.id === id)
+      const effects = [...b.effects]
       effects.splice(idx + 1, 0, copy)
-      return pushHistory(s, commitStyleDoc(s, { ...s.document, effects }))
-    }),
+      return { ...b, effects }
+    }))),
   reorderEffects: (from, to) =>
-    set((s) => {
-      const effects = [...s.document.effects]
+    set((s) => pushHistory(s, patchSelectedBlocks(s, (b) => {
+      const effects = [...b.effects]
       const [item] = effects.splice(from, 1)
-      if (!item) return s
+      if (!item) return b
       effects.splice(to, 0, item)
-      return pushHistory(s, commitStyleDoc(s, { ...s.document, effects }))
-    }),
+      return { ...b, effects }
+    }))),
   applyStyle: (id) =>
     set((s) => {
-      const next = applyStylePreset(s.document, id)
-      return pushHistory(s, commitStyleDoc(s, next))
+      const preset = applyStylePreset(s.document, id)
+      const presetStyle = styleFromDocument(preset)
+      return pushHistory(s, patchSelectedBlocks(s, (b) => ({
+        ...b,
+        style: { ...b.style, ...presetStyle },
+        writingMotion: cloneMotion(preset.writingMotion),
+        effects: cloneEffects(preset.effects),
+      })))
     }),
   setDocName: (docName) =>
     set((s) => ({
@@ -863,7 +847,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         { ...s.document, docName },
         { title: docName.replace(/\.wrdoc$/i, '') },
       ),
-      saveStatus: 'unsaved',
+      saveStatus: { status: 'dirty' } satisfies SaveStatus,
     })),
   setBookAuthor: (author) =>
     set((s) =>
@@ -877,15 +861,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     ),
   newDocument: () => {
     const doc = createDefaultDocument()
+    const now = Date.now()
     set({
       document: doc,
+      session: sessionFromDocument(doc),
       past: [],
       future: [],
       selectedBlock: true,
       selectedBlockIds: [doc.activeBlockId],
       selectionTarget: 'block',
-      saveStatus: 'saved',
-      lastSavedAt: Date.now(),
+      saveStatus: { status: 'saved', lastSuccessfulSaveAt: now } satisfies SaveStatus,
+      lastSavedAt: now,
+      fileSession: { handle: null, suggestedName: 'Untitled.wrdoc' },
     })
   },
   newDocumentFromTemplate: (templateId) => {
@@ -897,15 +884,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       bookSettings: doc.book?.settings,
       pageOverrides: activePage?.guidesOverrides,
     })
+    const now = Date.now()
     set({
       document: doc,
+      session: sessionFromDocument(doc),
       past: [],
       future: [],
       selectedBlock: true,
       selectedBlockIds: [doc.activeBlockId],
       selectionTarget: 'block',
-      saveStatus: 'saved',
-      lastSavedAt: Date.now(),
+      saveStatus: { status: 'saved', lastSuccessfulSaveAt: now } satisfies SaveStatus,
+      lastSavedAt: now,
       showTemplatePicker: false,
       guidePrefs,
       showGrid: guidePrefs.showGrid,
@@ -914,6 +903,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       showCenterGuides: guidePrefs.showCenterGuides,
       showThirds: guidePrefs.showThirds,
       snapToGrid: guidePrefs.snapToGrid,
+      fileSession: { handle: null, suggestedName: 'Untitled.wrdoc' },
     })
   },
   saveCurrentAsTemplate: (name, description, category) =>
@@ -926,33 +916,33 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   addPage: () =>
     set((s) => {
       const id = `page-${Date.now()}`
-      const synced = syncActiveBlock(s.document)
-      const writer = defaultWriterName(synced)
+      const activeBlock =
+        s.document.blocks.find((b) => b.id === s.document.activeBlockId) ?? s.document.blocks[0]
+      const writer = defaultWriterName(s.document)
       const block = createDefaultTextBlock(id, {
         text: '',
-        style: styleFromDocument(synced),
-        writingMotion: cloneMotion(synced.writingMotion),
-        effects: cloneEffects(synced.effects),
+        style: activeBlock ? { ...activeBlock.style } : styleFromDocument(s.document),
+        writingMotion: cloneMotion(activeBlock?.writingMotion ?? s.document.writingMotion),
+        effects: cloneEffects(activeBlock?.effects ?? s.document.effects),
         blockTransform: { xPt: 0, yPt: 0, scale: 1, rotationDeg: -2 },
         writer,
       })
-      const next = activateBlock(
+      const next = projectBlockOntoDocument(
         {
-          ...synced,
+          ...s.document,
           pages: [
-            ...synced.pages,
+            ...s.document.pages,
             {
               id,
-              name: `Page ${synced.pages.length + 1}`,
-              pageNumber: synced.pages.length + 1,
+              name: `Page ${s.document.pages.length + 1}`,
+              pageNumber: s.document.pages.length + 1,
               locked: false,
               visible: true,
             },
           ],
-          blocks: [...synced.blocks, block],
-          activePageId: id,
+          blocks: [...s.document.blocks, block],
         },
-        block.id,
+        block,
       )
       return {
         ...pushHistory(s, next),
@@ -970,10 +960,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const activePageId =
         s.document.activePageId === pageId ? pages[0]!.id : s.document.activePageId
       const pageBlocks = blocks.filter((b) => b.pageId === activePageId)
-      const activeBlock = pageBlocks[0] ?? blocks[0]!
-      const next = activateBlock(
-        { ...s.document, pages, blocks, activePageId, activeBlockId: activeBlock.id },
-        activeBlock.id,
+      const activeBlock = pageBlocks[0] ?? blocks[0]
+      if (!activeBlock) return s
+      const next = projectBlockOntoDocument(
+        { ...s.document, pages, blocks, activePageId },
+        activeBlock,
       )
       return {
         ...pushHistory(s, next),
@@ -982,15 +973,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   duplicateActivePage: () =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const nextDoc = duplicatePage(synced, synced.activePageId)
+      const nextDoc = duplicatePage(s.document, s.document.activePageId)
       const newPage = nextDoc.pages.find(
-        (p) => !synced.pages.some((op) => op.id === p.id),
+        (p) => !s.document.pages.some((op) => op.id === p.id),
       )
       if (!newPage) return s
       const firstBlock = nextDoc.blocks.find((b) => b.pageId === newPage.id)
       const next = firstBlock
-        ? activateBlock({ ...nextDoc, activePageId: newPage.id }, firstBlock.id)
+        ? projectBlockOntoDocument({ ...nextDoc, activePageId: newPage.id }, firstBlock)
         : { ...nextDoc, activePageId: newPage.id }
       return {
         ...pushHistory(s, next),
@@ -999,9 +989,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }
     }),
   movePageUp: (pageId) =>
-    set((s) => ({ ...pushHistory(s, movePage(syncActiveBlock(s.document), pageId, -1)) })),
+    set((s) => ({ ...pushHistory(s, movePage(s.document, pageId, -1)) })),
   movePageDown: (pageId) =>
-    set((s) => ({ ...pushHistory(s, movePage(syncActiveBlock(s.document), pageId, 1)) })),
+    set((s) => ({ ...pushHistory(s, movePage(s.document, pageId, 1)) })),
   renamePage: (pageId, name) =>
     set((s) => ({ ...pushHistory(s, renamePageInDoc(s.document, pageId, name)) })),
   setPageLocked: (pageId, locked) =>
@@ -1010,29 +1000,40 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => ({ ...pushHistory(s, setPageVisibleInDoc(s.document, pageId, visible)) })),
   copySelectedBlocksToPage: (targetPageId) =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
       const ids = s.selectedBlockIds.length
         ? s.selectedBlockIds
-        : [synced.activeBlockId]
+        : [s.document.activeBlockId]
       return pushHistory(
         s,
-        copyBlocksToPage(synced, synced.activePageId, targetPageId, ids),
+        copyBlocksToPage(s.document, s.document.activePageId, targetPageId, ids),
       )
     }),
   setActivePage: (pageId) =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const block = synced.blocks.find((b) => b.pageId === pageId) ?? synced.blocks[0]
-      if (!block) return s
-      const page = synced.pages.find((p) => p.id === pageId)
+      const page = s.document.pages.find((p) => p.id === pageId)
+      if (!page) return s
+      // Only activate a block that lives on this page — never fall back to another page.
+      const block = s.document.blocks.find((b) => b.pageId === pageId)
       const guidePrefs = resolveGuidePrefs({
-        bookSettings: synced.book?.settings,
-        pageOverrides: page?.guidesOverrides,
+        bookSettings: s.document.book?.settings,
+        pageOverrides: page.guidesOverrides,
       })
+      const nextDoc = block
+        ? projectBlockOntoDocument({ ...s.document, activePageId: pageId }, block)
+        : { ...s.document, activePageId: pageId }
+      const session: EditorSession = {
+        ...s.session,
+        activePageId: pageId,
+        activeBlockId: block?.id ?? s.session.activeBlockId,
+        projection: block ? projectionFromBlock(block) : s.session.projection,
+      }
       return {
-        ...pushHistory(s, activateBlock({ ...synced, activePageId: pageId }, block.id)),
-        selectedBlockIds: [block.id],
-        selectedBlock: true,
+        // Page navigation must not push history or mark dirty.
+        document: nextDoc,
+        session,
+        selectedBlockIds: block ? [block.id] : [],
+        selectedBlock: Boolean(block),
+        selectionTarget: 'block' as const,
         guidePrefs,
         showGrid: guidePrefs.showGrid,
         showRulers: guidePrefs.showRulers,
@@ -1045,25 +1046,28 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   addBlock: () =>
     set((s) => {
       if (isPageLocked(s.document)) return s
-      const synced = syncActiveBlock(s.document)
-      const pageBlocks = synced.blocks.filter((b) => b.pageId === synced.activePageId)
-      const style = styleFromDocument(synced)
+      const pageBlocks = s.document.blocks.filter((b) => b.pageId === s.document.activePageId)
+      const activeBlock =
+        s.document.blocks.find((b) => b.id === s.document.activeBlockId) ?? s.document.blocks[0]
+      const style = activeBlock ? { ...activeBlock.style } : styleFromDocument(s.document)
       const defaultText = style.textDirection === 'rtl' ? 'نص جديد' : 'New text'
-      const block = createDefaultTextBlock(synced.activePageId, {
+      const block = createDefaultTextBlock(s.document.activePageId, {
         text: defaultText,
         style,
-        writingMotion: cloneMotion(synced.writingMotion),
-        effects: cloneEffects(synced.effects),
+        writingMotion: cloneMotion(activeBlock?.writingMotion ?? s.document.writingMotion),
+        effects: cloneEffects(activeBlock?.effects ?? s.document.effects),
         blockTransform: {
           xPt: 24,
           yPt: 80 + pageBlocks.length * 36,
           scale: 1,
-          rotationDeg: style.writingAngleDeg,
+          rotationDeg: activeBlock?.blockTransform.rotationDeg ?? -2,
         },
-        zIndex: pageBlocks.length,
-        writer: defaultWriterName(synced),
+        writer: defaultWriterName(s.document),
       })
-      const next = activateBlock({ ...synced, blocks: [...synced.blocks, block] }, block.id)
+      const next = projectBlockOntoDocument(
+        { ...s.document, blocks: [...s.document.blocks, block] },
+        block,
+      )
       return {
         ...pushHistory(s, next),
         selectedBlockIds: [block.id],
@@ -1075,14 +1079,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   addSignatureBlock: (text = 'Signature', preset = 'natural') =>
     set((s) => {
       if (isPageLocked(s.document)) return s
-      const synced = syncActiveBlock(s.document)
-      const block = createSignatureBlock(synced.activePageId, text, preset, undefined, {
-        writer: defaultWriterName(synced),
-        pageSize: synced.pageSize,
-        orientation: synced.orientation,
-        margins: synced.layout.margins,
+      const block = createSignatureBlock(s.document.activePageId, text, preset, undefined, {
+        writer: defaultWriterName(s.document),
+        pageSize: s.document.pageSize,
+        orientation: s.document.orientation,
+        margins: s.document.layout.margins,
       })
-      const next = activateBlock({ ...synced, blocks: [...synced.blocks, block] }, block.id)
+      const next = projectBlockOntoDocument(
+        { ...s.document, blocks: [...s.document.blocks, block] },
+        block,
+      )
       return {
         ...pushHistory(s, next),
         selectedBlockIds: [block.id],
@@ -1093,21 +1099,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   addDateBlock: (opts) =>
     set((s) => {
       if (isPageLocked(s.document)) return s
-      const synced = syncActiveBlock(s.document)
-      const block = createDateBlock(synced.activePageId, {
+      const activeBlock =
+        s.document.blocks.find((b) => b.id === s.document.activeBlockId) ?? s.document.blocks[0]
+      const block = createDateBlock(s.document.activePageId, {
         ...opts,
         style: {
-          ...styleFromDocument(synced),
+          ...(activeBlock ? activeBlock.style : styleFromDocument(s.document)),
           fontId: 'aref-ruqaa',
           fontSize: pt(16),
           textDirection: 'ltr',
         },
-        writer: defaultWriterName(synced),
-        pageSize: synced.pageSize,
-        orientation: synced.orientation,
-        margins: synced.layout.margins,
+        writer: defaultWriterName(s.document),
+        pageSize: s.document.pageSize,
+        orientation: s.document.orientation,
+        margins: s.document.layout.margins,
       })
-      const next = activateBlock({ ...synced, blocks: [...synced.blocks, block] }, block.id)
+      const next = { ...s.document, blocks: [...s.document.blocks, block], activeBlockId: block.id }
       return {
         ...pushHistory(s, next),
         selectedBlockIds: [block.id],
@@ -1118,15 +1125,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   addWriterBlock: (writerName) =>
     set((s) => {
       if (isPageLocked(s.document)) return s
-      const synced = syncActiveBlock(s.document)
-      const name = writerName?.trim() || defaultWriterName(synced)
-      const block = createWriterBlock(synced.activePageId, {
+      const name = writerName?.trim() || defaultWriterName(s.document)
+      const block = createWriterBlock(s.document.activePageId, {
         writerName: name,
-        pageSize: synced.pageSize,
-        orientation: synced.orientation,
-        margins: synced.layout.margins,
+        pageSize: s.document.pageSize,
+        orientation: s.document.orientation,
+        margins: s.document.layout.margins,
       })
-      const next = activateBlock({ ...synced, blocks: [...synced.blocks, block] }, block.id)
+      const next = { ...s.document, blocks: [...s.document.blocks, block], activeBlockId: block.id }
       return {
         ...pushHistory(s, next),
         selectedBlockIds: [block.id],
@@ -1142,22 +1148,34 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         (b) => b.pageId === s.document.activePageId,
       )
       if (pageBlocks.length <= 1) return s
-      const synced = syncActiveBlock(s.document)
-      const blocks = synced.blocks.filter((b) => b.id !== blockId)
+      const blocks = s.document.blocks.filter((b) => b.id !== blockId)
       const nextBlock =
-        blocks.find((b) => b.pageId === synced.activePageId) ?? blocks[0]!
+        blocks.find((b) => b.pageId === s.document.activePageId) ?? blocks[0]!
       return {
-        ...pushHistory(s, activateBlock({ ...synced, blocks }, nextBlock.id)),
+        ...pushHistory(s, { ...s.document, blocks, activeBlockId: nextBlock.id }),
         selectedBlockIds: [nextBlock.id],
       }
     }),
   setActiveBlock: (blockId) =>
-    set((s) => ({
-      ...pushHistory(s, activateBlock(syncActiveBlock(s.document), blockId)),
-      selectedBlockIds: [blockId],
-      selectedBlock: true,
-      selectionTarget: 'block' as const,
-    })),
+    set((s) => {
+      const block = s.document.blocks.find((b) => b.id === blockId)
+      if (!block) return s
+      // Project block → roots for UI (doc.text, inspectors). No history.
+      const nextDoc = projectBlockOntoDocument(s.document, block)
+      const session: EditorSession = {
+        ...s.session,
+        activeBlockId: blockId,
+        activePageId: block.pageId,
+        projection: projectionFromBlock(block),
+      }
+      return {
+        document: nextDoc,
+        session,
+        selectedBlockIds: [blockId],
+        selectedBlock: true,
+        selectionTarget: 'block' as const,
+      }
+    }),
   selectBlock: (blockId, opts) =>
     set((s) => {
       const clicked = s.document.blocks.find((b) => b.id === blockId)
@@ -1185,8 +1203,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }
       if (!ids.length) ids = [blockId]
       const activeId = ids.includes(blockId) ? blockId : ids[ids.length - 1]!
+      const activeBlock = s.document.blocks.find((b) => b.id === activeId)
+      if (!activeBlock) return s
+      const nextDoc = projectBlockOntoDocument(s.document, activeBlock)
       return {
-        document: activateBlock(syncActiveBlock(s.document), activeId),
+        document: nextDoc,
+        session: {
+          ...s.session,
+          activeBlockId: activeId,
+          activePageId: activeBlock.pageId,
+          projection: projectionFromBlock(activeBlock),
+        },
         selectedBlockIds: ids,
         selectedBlock: true,
         selectionTarget: 'block' as const,
@@ -1197,12 +1224,21 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => {
       const ids = blocksOnPage(s.document).map((b) => b.id)
       if (!ids.length) return s
+      const activeId = ids[ids.length - 1]!
+      const activeBlock = s.document.blocks.find((b) => b.id === activeId)
+      if (!activeBlock) return s
+      const nextDoc = projectBlockOntoDocument(s.document, activeBlock)
       return {
         selectedBlockIds: ids,
         selectedBlock: true,
         selectionTarget: 'block' as const,
         editingBlockId: null,
-        document: activateBlock(syncActiveBlock(s.document), ids[ids.length - 1]!),
+        document: nextDoc,
+        session: {
+          ...s.session,
+          activeBlockId: activeId,
+          projection: projectionFromBlock(activeBlock),
+        },
       }
     }),
   clearSelection: () =>
@@ -1214,21 +1250,31 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   setEditingBlockId: (editingBlockId) => set({ editingBlockId }),
   enterContentEdit: (blockId) =>
-    set((s) => ({
-      document: activateBlock(syncActiveBlock(s.document), blockId),
-      selectedBlockIds: [blockId],
-      selectedBlock: true,
-      selectionTarget: 'block' as const,
-      editingBlockId: blockId,
-      canvasFocused: true,
-    })),
+    set((s) => {
+      const block = s.document.blocks.find((b) => b.id === blockId)
+      if (!block) return s
+      const nextDoc = projectBlockOntoDocument(s.document, block)
+      return {
+        document: nextDoc,
+        session: {
+          ...s.session,
+          activeBlockId: blockId,
+          activePageId: block.pageId,
+          projection: projectionFromBlock(block),
+        },
+        selectedBlockIds: [blockId],
+        selectedBlock: true,
+        selectionTarget: 'block' as const,
+        editingBlockId: blockId,
+        canvasFocused: true,
+      }
+    }),
   exitContentEdit: () => set({ editingBlockId: null }),
   duplicateSelected: () =>
     set((s) => {
       if (isPageLocked(s.document)) return s
-      const synced = syncActiveBlock(s.document)
       const ids = targetIds(s)
-      const sources = synced.blocks.filter((b) => ids.includes(b.id))
+      const sources = s.document.blocks.filter((b) => ids.includes(b.id))
       if (!sources.length) return s
       const groupMap = new Map<string, string>()
       const clones = sources.map((src) => {
@@ -1243,10 +1289,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         }
         return clone
       })
-      const next = activateBlock(
-        { ...synced, blocks: [...synced.blocks, ...clones] },
-        clones[clones.length - 1]!.id,
-      )
+      const next = {
+        ...s.document,
+        blocks: [...s.document.blocks, ...clones],
+        activeBlockId: clones[clones.length - 1]!.id,
+      }
       return {
         ...pushHistory(s, next),
         selectedBlockIds: clones.map((c) => c.id),
@@ -1268,8 +1315,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   pasteBlocks: () =>
     set((s) => {
       if (!s.copiedBlocks?.length || isPageLocked(s.document)) return s
-      const synced = syncActiveBlock(s.document)
-      const pageId = synced.activePageId
+      const pageId = s.document.activePageId
       const groupMap = new Map<string, string>()
       const clones = s.copiedBlocks.map((src) => {
         const clone = cloneBlock(src, { offset: true, newSeed: true, pageId })
@@ -1285,10 +1331,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         }
         return clone
       })
-      const next = activateBlock(
-        { ...synced, blocks: [...synced.blocks, ...clones] },
-        clones[clones.length - 1]!.id,
-      )
+      const next = {
+        ...s.document,
+        blocks: [...s.document.blocks, ...clones],
+        activeBlockId: clones[clones.length - 1]!.id,
+      }
       return {
         ...pushHistory(s, next),
         selectedBlockIds: clones.map((c) => c.id),
@@ -1299,19 +1346,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   deleteSelected: () =>
     set((s) => {
       if (isPageLocked(s.document)) return s
-      const synced = syncActiveBlock(s.document)
       const ids = new Set(targetIds(s))
-      const pageId = synced.activePageId
-      let nextBlocks = synced.blocks.filter((b) => !ids.has(b.id))
+      const pageId = s.document.activePageId
+      let nextBlocks = s.document.blocks.filter((b) => !ids.has(b.id))
       const stillOnPage = nextBlocks.filter((b) => b.pageId === pageId)
       if (stillOnPage.length === 0) {
-        const keep = synced.blocks.find((b) => b.pageId === pageId)
+        const keep = s.document.blocks.find((b) => b.pageId === pageId)
         if (keep) nextBlocks = [...nextBlocks, keep]
       }
       const active = nextBlocks.find((b) => b.pageId === pageId) ?? nextBlocks[0]
       if (!active) return s
       return {
-        ...pushHistory(s, activateBlock({ ...synced, blocks: nextBlocks }, active.id)),
+        ...pushHistory(s, { ...s.document, blocks: nextBlocks, activeBlockId: active.id }),
         selectedBlockIds: [active.id],
         editingBlockId: null,
       }
@@ -1322,8 +1368,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const ids = targetIds(s)
       if (ids.length < 2) return s
       const groupId = createId('group')
-      const synced = syncActiveBlock(s.document)
-      const next = updateBlocksByIds(synced, ids, (b) => ({ ...b, groupId }))
+      const next = updateBlocksByIds(s.document, ids, (b) => ({ ...b, groupId }))
       return {
         ...pushHistory(s, next),
         selectedBlockIds: ids,
@@ -1335,16 +1380,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       if (isPageLocked(s.document)) return s
       const ids = targetIds(s)
       if (!ids.length) return s
-      const synced = syncActiveBlock(s.document)
-      const selected = synced.blocks.filter((b) => ids.includes(b.id))
+      const selected = s.document.blocks.filter((b) => ids.includes(b.id))
       const groupIds = new Set(
         selected.map((b) => b.groupId).filter((g): g is string => Boolean(g)),
       )
       if (!groupIds.size) return s
-      const ungroupIds = blocksOnPage(synced)
+      const ungroupIds = blocksOnPage(s.document)
         .filter((b) => b.groupId && groupIds.has(b.groupId))
         .map((b) => b.id)
-      const next = updateBlocksByIds(synced, ungroupIds, (b) => ({
+      const next = updateBlocksByIds(s.document, ungroupIds, (b) => ({
         ...b,
         groupId: null,
       }))
@@ -1372,33 +1416,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   pasteStyle: () =>
     set((s) => {
       if (!s.copiedStyle || isPageLocked(s.document)) return s
-      const synced = syncActiveBlock(s.document)
-      const next = applyStyleToBlocks(
-        synced,
+      return pushHistory(s, applyStyleToBlocks(
+        s.document,
         targetIds(s),
         s.copiedStyle.style,
         s.copiedStyle.writingMotion,
         s.copiedStyle.effects,
-      )
-      return pushHistory(s, next)
+      ))
     }),
   applyStyleToSelection: (target = 'selected') =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const active = synced.blocks.find((b) => b.id === synced.activeBlockId)
+      const active = s.document.blocks.find((b) => b.id === s.document.activeBlockId)
       if (!active) return s
-      return pushHistory(
-        s,
-        applyStyleToBlocks(synced, targetIds(s, target), active.style),
-      )
+      return pushHistory(s, applyStyleToBlocks(s.document, targetIds(s, target), active.style))
     }),
   applyMotionToSelection: (target = 'selected', keepUniqueSeeds = true) =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const active = synced.blocks.find((b) => b.id === synced.activeBlockId)
+      const active = s.document.blocks.find((b) => b.id === s.document.activeBlockId)
       if (!active) return s
       const ids = targetIds(s, target)
-      const next = updateBlocksByIds(synced, ids, (b) => ({
+      const next = updateBlocksByIds(s.document, ids, (b) => ({
         ...b,
         writingMotion: {
           ...cloneMotion(active.writingMotion),
@@ -1413,12 +1450,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   applyEffectsToSelection: (mode = 'replace', target = 'selected') =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const active = synced.blocks.find((b) => b.id === synced.activeBlockId)
+      const active = s.document.blocks.find((b) => b.id === s.document.activeBlockId)
       if (!active) return s
       const ids = targetIds(s, target)
       const source = cloneEffects(active.effects)
-      const next = updateBlocksByIds(synced, ids, (b) => {
+      const next = updateBlocksByIds(s.document, ids, (b) => {
         if (mode === 'replace') {
           return {
             ...b,
@@ -1443,13 +1479,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   applyLayoutToSelection: (target = 'selected') =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const active = synced.blocks.find((b) => b.id === synced.activeBlockId)
+      const active = s.document.blocks.find((b) => b.id === s.document.activeBlockId)
       if (!active) return s
       const style = cloneStyle(active.style)
       return pushHistory(
         s,
-        updateBlocksByIds(synced, targetIds(s, target), (b) => ({
+        updateBlocksByIds(s.document, targetIds(s, target), (b) => ({
           ...b,
           style: {
             ...b.style,
@@ -1463,13 +1498,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   applyEverythingToSelection: (target = 'selected') =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const active = synced.blocks.find((b) => b.id === synced.activeBlockId)
+      const active = s.document.blocks.find((b) => b.id === s.document.activeBlockId)
       if (!active) return s
       return pushHistory(
         s,
         applyStyleToBlocks(
-          synced,
+          s.document,
           targetIds(s, target),
           active.style,
           active.writingMotion,
@@ -1480,9 +1514,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   // --- alignSelected ---
   alignSelected: (mode) =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
       const ids = targetIds(s)
-      const blocks = synced.blocks.filter((b) => ids.includes(b.id))
+      const blocks = s.document.blocks.filter((b) => ids.includes(b.id))
       if (blocks.length < 2) return s
       const bounds = s.blockBoundsMap
       const getBox = (b: WriterBlock) => {
@@ -1501,7 +1534,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const maxB = Math.max(...boxes.map((x) => x.box.top + x.box.height))
       const midX = (minL + maxR) / 2
       const midY = (minT + maxB) / 2
-      const next = updateBlocksByIds(synced, ids, (b) => {
+      const next = updateBlocksByIds(s.document, ids, (b) => {
         const ib = bounds[b.id] ?? s.inkBounds
         const box = getBox(b)
         let xPt = b.blockTransform.xPt
@@ -1518,9 +1551,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   distributeSelected: (axis) =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
       const ids = targetIds(s)
-      const blocks = synced.blocks.filter((b) => ids.includes(b.id))
+      const blocks = s.document.blocks.filter((b) => ids.includes(b.id))
       if (blocks.length < 3) return s
       const bounds = s.blockBoundsMap
       const items = blocks
@@ -1541,7 +1573,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         const span = last.left - first.left
         const step = span / (items.length - 1)
         const next = updateBlocksByIds(
-          synced,
+          s.document,
           items.map((i) => i.b.id),
           (b) => {
             const idx = items.findIndex((i) => i.b.id === b.id)
@@ -1560,7 +1592,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const span = last.top - first.top
       const step = span / (items.length - 1)
       const next = updateBlocksByIds(
-        synced,
+        s.document,
         items.map((i) => i.b.id),
         (b) => {
           const idx = items.findIndex((i) => i.b.id === b.id)
@@ -1578,14 +1610,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   bringForward: () =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const id = synced.activeBlockId
-      const page = blocksOnPage(synced)
+      const id = s.document.activeBlockId
+      const page = blocksOnPage(s.document)
       const idx = page.findIndex((b) => b.id === id)
       if (idx < 0 || idx >= page.length - 1) return s
       const a = page[idx]!
       const b = page[idx + 1]!
-      const next = updateBlocksByIds(synced, [a.id, b.id], (blk) => {
+      const next = updateBlocksByIds(s.document, [a.id, b.id], (blk) => {
         if (blk.id === a.id) return { ...blk, zIndex: b.zIndex }
         if (blk.id === b.id) return { ...blk, zIndex: a.zIndex }
         return blk
@@ -1594,11 +1625,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   bringToFront: () =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const maxZ = Math.max(0, ...blocksOnPage(synced).map((b) => b.zIndex))
+      const maxZ = Math.max(0, ...blocksOnPage(s.document).map((b) => b.zIndex))
       return pushHistory(
         s,
-        updateBlocksByIds(synced, [synced.activeBlockId], (b) => ({
+        updateBlocksByIds(s.document, [s.document.activeBlockId], (b) => ({
           ...b,
           zIndex: maxZ + 1,
         })),
@@ -1606,14 +1636,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   sendBackward: () =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const id = synced.activeBlockId
-      const page = blocksOnPage(synced)
+      const id = s.document.activeBlockId
+      const page = blocksOnPage(s.document)
       const idx = page.findIndex((b) => b.id === id)
       if (idx <= 0) return s
       const a = page[idx]!
       const b = page[idx - 1]!
-      const next = updateBlocksByIds(synced, [a.id, b.id], (blk) => {
+      const next = updateBlocksByIds(s.document, [a.id, b.id], (blk) => {
         if (blk.id === a.id) return { ...blk, zIndex: b.zIndex }
         if (blk.id === b.id) return { ...blk, zIndex: a.zIndex }
         return blk
@@ -1622,11 +1651,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   sendToBack: () =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const minZ = Math.min(0, ...blocksOnPage(synced).map((b) => b.zIndex))
+      const minZ = Math.min(0, ...blocksOnPage(s.document).map((b) => b.zIndex))
       return pushHistory(
         s,
-        updateBlocksByIds(synced, [synced.activeBlockId], (b) => ({
+        updateBlocksByIds(s.document, [s.document.activeBlockId], (b) => ({
           ...b,
           zIndex: minZ - 1,
         })),
@@ -1635,7 +1663,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   nudgeSelected: (dx, dy) =>
     set((s) => {
       if (isPageLocked(s.document)) return s
-      const synced = syncActiveBlock(s.document)
       const ids = targetIds(s)
       const prefs = s.guidePrefs
       // For nudge, apply grid snap only (smart snap requires AABB context we skip here)
@@ -1645,7 +1672,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         ndx = Math.round(dx / prefs.gridStepPt) * prefs.gridStepPt || dx
         ndy = Math.round(dy / prefs.gridStepPt) * prefs.gridStepPt || dy
       }
-      const next = updateBlocksByIds(synced, ids, (b) => {
+      const next = updateBlocksByIds(s.document, ids, (b) => {
         if (b.locked) return b
         return {
           ...b,
@@ -1660,29 +1687,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   setBlockLocked: (blockId, locked) =>
     set((s) =>
-      pushHistory(
-        s,
-        updateBlocksByIds(syncActiveBlock(s.document), [blockId], (b) => ({
-          ...b,
-          locked,
-        })),
-      ),
+      pushHistory(s, updateBlocksByIds(s.document, [blockId], (b) => ({ ...b, locked }))),
     ),
   setBlockVisible: (blockId, visible) =>
     set((s) =>
-      pushHistory(
-        s,
-        updateBlocksByIds(syncActiveBlock(s.document), [blockId], (b) => ({
-          ...b,
-          visible,
-        })),
-      ),
+      pushHistory(s, updateBlocksByIds(s.document, [blockId], (b) => ({ ...b, visible }))),
     ),
   setBlockWriter: (blockId, writer) =>
     set((s) =>
       pushHistory(
         s,
-        updateBlocksByIds(syncActiveBlock(s.document), [blockId], (b) => {
+        updateBlocksByIds(s.document, [blockId], (b) => {
           if (b.type === 'writer') {
             return {
               ...b,
@@ -1696,38 +1711,33 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     ),
   updateDateBlock: (blockId, partial) =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const next = updateBlocksByIds(synced, [blockId], (b) => {
+      const next = updateBlocksByIds(s.document, [blockId], (b) => {
         if (b.type !== 'date') return b
         return { ...b, ...partial }
       })
-      if (next.activeBlockId === blockId) {
-        return pushHistory(s, activateBlock(next, blockId))
-      }
       return pushHistory(s, next)
     }),
   updateSignatureBlock: (blockId, partial) =>
     set((s) => {
-      const synced = syncActiveBlock(s.document)
-      const next = updateBlocksByIds(synced, [blockId], (b) => {
+      const next = updateBlocksByIds(s.document, [blockId], (b) => {
         if (b.type !== 'signature') return b
         return { ...b, ...partial }
       })
-      if (next.activeBlockId === blockId) {
-        return pushHistory(s, activateBlock(next, blockId))
-      }
       return pushHistory(s, next)
     }),
   setCanvasFocused: (canvasFocused) => set({ canvasFocused }),
   saveMotionProfile: (name) =>
     set((s) => {
       const id = `motion-${Date.now()}`
+      const activeBlock =
+        s.document.blocks.find((b) => b.id === s.document.activeBlockId) ?? s.document.blocks[0]
+      const config = activeBlock?.writingMotion ?? s.document.writingMotion
       return {
         document: {
           ...s.document,
           motionProfiles: [
             ...s.document.motionProfiles,
-            { id, name, config: { ...s.document.writingMotion } },
+            { id, name, config: { ...config } },
           ],
         },
       }
@@ -1736,13 +1746,62 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => {
       const profile = s.document.motionProfiles.find((p) => p.id === id)
       if (!profile) return s
-      return pushHistory(
-        s,
-        commitStyleDoc(s, {
+      return pushHistory(s, patchSelectedBlocks(s, (b) => ({
+        ...b,
+        writingMotion: cloneMotion(profile.config),
+      })))
+    }),
+  saveHandProfile: (name) =>
+    set((s) => {
+      const activeBlock =
+        s.document.blocks.find((b) => b.id === s.document.activeBlockId) ??
+        s.document.blocks[0]
+      if (!activeBlock) return s
+      const profile: WriterHandProfile = {
+        id: `hand-${Date.now()}`,
+        name,
+        motion: cloneMotion(activeBlock.writingMotion),
+        pressure: activeBlock.style.penPressure,
+        slantDeg: activeBlock.style.writingAngleDeg,
+      }
+      return {
+        document: {
           ...s.document,
-          writingMotion: { ...profile.config },
-        }),
-      )
+          handProfiles: [...(s.document.handProfiles ?? []), profile],
+        },
+      }
+    }),
+  applyHandProfile: (id, target) =>
+    set((s) => {
+      const profile = (s.document.handProfiles ?? []).find((p) => p.id === id)
+      if (!profile) return s
+      if (target === 'selected') {
+        return pushHistory(
+          s,
+          patchSelectedBlocks(s, (b) => ({
+            ...b,
+            writingMotion: cloneMotion(profile.motion),
+            style: {
+              ...b.style,
+              penPressure: profile.pressure,
+              writingAngleDeg: profile.slantDeg,
+            },
+          })),
+        )
+      }
+      // 'new-blocks': store the preferred hand profile id in book settings
+      return {
+        document: {
+          ...s.document,
+          book: {
+            ...s.document.book,
+            settings: {
+              ...(s.document.book as { settings?: Record<string, unknown> }).settings,
+              defaultHandProfileId: id,
+            },
+          },
+        },
+      }
     }),
   saveCustomStyle: (name) =>
     set((s) => {
@@ -1761,25 +1820,36 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => {
       const preset = s.document.stylePresets.find((p) => p.id === id)
       if (!preset) return s
-      return pushHistory(
-        s,
-        commitStyleDoc(s, {
-          ...s.document,
-          ...preset.snapshot,
-          text: s.document.text,
-          blocks: s.document.blocks,
-          stylePresetId: 'custom',
-        } as WriterDocument),
-      )
+      const merged = {
+        ...s.document,
+        ...preset.snapshot,
+        text: s.document.text,
+        blocks: s.document.blocks,
+        stylePresetId: 'custom' as const,
+      } as WriterDocument
+      const presetStyle = styleFromDocument(merged)
+      return pushHistory(s, patchSelectedBlocks(s, (b) => ({
+        ...b,
+        style: { ...b.style, ...presetStyle },
+        writingMotion: merged.writingMotion ? cloneMotion(merged.writingMotion) : b.writingMotion,
+        effects: merged.effects ? cloneEffects(merged.effects) : b.effects,
+      })))
     }),
   undo: () =>
     set((s) => {
       if (!s.past.length) return s
       const previous = s.past[s.past.length - 1]!
+      const activeBlock = previous.blocks.find((b) => b.id === previous.activeBlockId)
       return {
         document: previous,
+        session: {
+          ...s.session,
+          activeBlockId: previous.activeBlockId,
+          activePageId: previous.activePageId,
+          projection: activeBlock ? projectionFromBlock(activeBlock) : s.session.projection,
+        },
         past: s.past.slice(0, -1),
-        future: [s.document, ...s.future],
+        future: [s.document, ...s.future].slice(0, HISTORY_LIMIT),
         selectedBlockIds: [previous.activeBlockId],
       }
     }),
@@ -1787,9 +1857,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => {
       if (!s.future.length) return s
       const next = s.future[0]!
+      const activeBlock = next.blocks.find((b) => b.id === next.activeBlockId)
       return {
         document: next,
-        past: [...s.past, s.document],
+        session: {
+          ...s.session,
+          activeBlockId: next.activeBlockId,
+          activePageId: next.activePageId,
+          projection: activeBlock ? projectionFromBlock(activeBlock) : s.session.projection,
+        },
+        past: [...s.past, s.document].slice(-HISTORY_LIMIT),
         future: s.future.slice(1),
         selectedBlockIds: [next.activeBlockId],
       }
@@ -1805,15 +1882,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       bookSettings: document.book?.settings,
       pageOverrides: activePage?.guidesOverrides,
     })
+    const now = Date.now()
+    const suggestedName = document.docName.endsWith('.wrdoc')
+      ? document.docName
+      : `${document.docName}.wrdoc`
     set({
       document,
+      session: sessionFromDocument(document),
       past: [],
       future: [],
       selectedBlock: true,
       selectedBlockIds: [document.activeBlockId],
       selectionTarget: 'block',
-      saveStatus: 'saved',
-      lastSavedAt: Date.now(),
+      saveStatus: { status: 'saved', lastSuccessfulSaveAt: now } satisfies SaveStatus,
+      lastSavedAt: now,
+      // Clear any stale FSA handle — callers with a real handle must setFileSession afterward.
+      fileSession: { handle: null, suggestedName },
       guidePrefs,
       showGrid: guidePrefs.showGrid,
       showRulers: guidePrefs.showRulers,
@@ -1823,12 +1907,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       snapToGrid: guidePrefs.snapToGrid,
     })
   },
-  markUnsaved: () => set({ saveStatus: 'unsaved' }),
-  setSaveStatus: (status, lastSavedAt) =>
-    set((s) => ({
-      saveStatus: status,
-      lastSavedAt: lastSavedAt === undefined ? s.lastSavedAt : lastSavedAt,
-    })),
+  importCsvPages: (rows: CsvNormalizedRow[]) =>
+    set((s) => {
+      const next = importCsvIntoDocument(s.document, rows)
+      return pushHistory(s, next)
+    }),
+  markUnsaved: () => set({ saveStatus: { status: 'dirty' } satisfies SaveStatus }),
+  setSaveStatus: (status) => set({ saveStatus: status }),
+  setFileSession: (session) => set({ fileSession: session }),
 }))
 
 export { color, opacity, pt }

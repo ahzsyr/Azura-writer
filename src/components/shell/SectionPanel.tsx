@@ -24,6 +24,8 @@ import { TextBoxList } from '@/components/shell/TextBoxList'
 import { PageSizeControls } from '@/components/shell/PageSizeControls'
 import { CollapsiblePanel } from '@/components/shell/CollapsiblePanel'
 import { TemplatesPanel } from '@/components/shell/TemplatesPanel'
+import { CsvImportDialog } from '@/components/batch/CsvImportDialog'
+import { CsvBatchExportDialog } from '@/components/batch/CsvBatchExportDialog'
 
 function PanelTitle({ children }: { children: React.ReactNode }) {
   return (
@@ -1112,6 +1114,11 @@ export function SectionPanel() {
       <div className="space-y-3">
         <PanelTitle>Export</PanelTitle>
         <ExportDialog />
+        <div className="border-t ui-border pt-3 space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-stone-500">Batch / CSV</p>
+          <CsvImportDialog />
+          <CsvBatchExportDialog />
+        </div>
       </div>
     )
   }

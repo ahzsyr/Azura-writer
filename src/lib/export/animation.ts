@@ -125,9 +125,12 @@ export async function exportWritingAnimationVideo(
   options: WritingAnimationExportOptions & { format: VideoExportFormat },
 ): Promise<Blob> {
   if (options.format === 'mp4') {
-    // Dynamic import keeps FFmpeg.wasm out of the initial client bundle.
     const { exportWritingAnimationMp4 } = await import('@/lib/video/Mp4Exporter')
     return exportWritingAnimationMp4(ctx, scene, options)
+  }
+  if (options.format === 'gif') {
+    const { exportWritingAnimationGif } = await import('@/lib/video/GifExporter')
+    return exportWritingAnimationGif(ctx, scene, options)
   }
   return exportWritingAnimationWebM(ctx, scene, options)
 }

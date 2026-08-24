@@ -1,77 +1,38 @@
-# Writer Roadmap
+# AZURA Writer — Roadmap
 
-Authoritative product roadmap for AZURA Writer. The existing render core stays unchanged; new tracks plug in at documented extension points.
+**Identity:** a programmable Arabic handwriting rendering engine, with a studio around it.
 
-**Architecture rule:** Do not rebuild TextEngine, HarfBuzz, Effect Graph core, DocumentScene, or RenderBridge.
+The goal is not "more ink effects." It is to build the best programmable Arabic handwriting rendering engine, then build the best editor around it. The existing rendering pipeline is technically sound and must be preserved and extended — not rewritten.
+
+---
 
 ## Official sequence
 
 ```text
-1 → 2 → 2.5 → 3 → 4A → 4B → 5 → 5.5
+A → B → C → D → E → F
 ```
 
 ```text
-Phase 1
+Phase A — Foundation
    ↓
-Phase 2 — Writing Motion
+Phase B — Rendering Infrastructure
    ↓
-Phase 2.5 — Arabic Typography
+Phase C — Arabic Layout
    ↓
-Phase 3 — Effects 2.0
+Phase D — Realism
    ↓
-Phase 4A — Animation Preview
+Phase E — Export
    ↓
-Phase 4B — Video Export
-   ↓
-Phase 5 — Advanced Features
-   ↓
-Phase 5.5 — Social Media Canvas
+Phase F — Product
 ```
-
-## Additive pipeline
-
-Future architecture (additive — not a rewrite of the current path):
-
-```text
-TextEngine → GlyphClassification → WritingMotionEngine → EffectGraph → PaperEngine → DocumentScene
-
-DocumentScene → StaticExport
-
-DocumentScene → TimelineEngine → FrameRenderer → VideoEncoder
-```
-
-```mermaid
-flowchart TD
-  Text[TextEngine]
-  Classify[GlyphClassification]
-  Motion[WritingMotionEngine]
-  Fx[EffectGraph]
-  Paper[PaperEngine]
-  Scene[DocumentScene]
-  Static[StaticExport]
-  Timeline[TimelineEngine]
-  Frames[FrameRenderer]
-  Encoder[VideoEncoder]
-  Text --> Classify
-  Classify --> Motion
-  Motion --> Fx
-  Fx --> Paper
-  Paper --> Scene
-  Scene --> Static
-  Scene --> Timeline
-  Timeline --> Frames
-  Frames --> Encoder
-```
-
-Arabic mark classification sits after HarfBuzz shaping and before (or feeding) Writing Motion materials. Animation export reuses a finished `DocumentScene` — no per-frame HarfBuzz.
 
 ---
 
-## Phase status (1–5)
+## Phase status
 
 | Phase | Name | Status |
 |-------|------|--------|
-| 1 | UI modernization (shell, canvas, styles/I/O) | Completed |
+| 1 | UI modernization | Completed |
 | 2 | Writing Motion (engine + UI) | Completed |
 | 2.5 | Arabic Typography Enhancements | Completed |
 | 3 | Effects 2.0 | Completed |
@@ -80,284 +41,206 @@ Arabic mark classification sits after HarfBuzz shaping and before (or feeding) W
 | 5 | Advanced Document Composition | Completed |
 | 5A | Multi-text, styles, signature & date | Completed |
 | 5.5 | Social Media Canvas | Completed |
-
-Phase 5 remaining stretch: none (plugin effects registration shipped). Animated export is **Phase 4B**.
-
----
-
-## Phase 1 — UI modernization
-
-**Status:** Completed  
-**Depends on:** —
-
-Canvas-first shell (toolbar, section nav, inspector, status), canvas upgrades (zoom/fit/fullscreen, grid/snap, rulers), quick style chips, New/Open/Save `.wrdoc`, Export menu.
+| **A** | **Foundation (document/state/persistence)** | **Completed** |
+| **B** | **Rendering Infrastructure** | **Completed** |
+| **C** | **Arabic Layout** | **Completed** |
+| **D** | **Realism** | **Completed** |
+| **E** | **Export** | **In progress** |
+| F | Product | Pending |
 
 ---
 
-## Phase 2 — Writing Motion
+## Phase A — Foundation
 
-**Status:** Completed  
-**Depends on:** Phase 1
+**Status:** Completed
+**Goal:** Stabilize document, persistence, and editor architecture without changing the rendering pipeline.
 
-`WritingMotionConfig`, presets, `WritingMotionEngine`, pipeline insert between typography and effects, GlyphEngine randomness migrated to Motion, Motion panel UI + tests.
+### Deliverables
+
+1. Architecture spec (`ARCHITECTURE.md`) and Cursor rules
+2. Repo + CI baseline (`.gitignore`, package rename, typecheck + lint + test + build)
+3. `WriterDocument v4` — no root projection fields; block fields are persisted truth
+4. `EditorSession` — active-block projection; never serialized
+5. Thin Zustand slices (document / history / session / animation / render)
+6. `ProjectRepository` + `AssetRepository` over IndexedDB; `AssetRef` in documents
+7. Serialized autosave with explicit `SaveStatus`
+8. Architecture tests (document invariant, session invariant, serialization invariant, render-equivalence migration)
+
+### Invariants introduced in Phase A
+
+- After block creation, a block does not depend on `book.defaults` for rendering.
+- `EditorSession.projection` is never serialized into `.wrdoc`.
+- Undo/redo records persisted document mutations only — never session, zoom, selection, or dialog state.
+- No renderer reads Zustand session projection; render input is `WriterDocument` + explicit parameters.
+
+See `ARCHITECTURE.md` for the full rules.
 
 ---
 
-## Phase 2.5 — Arabic Typography Enhancements
+## Phase B — Rendering Infrastructure
 
-**Status:** Completed  
-**Depends on:** Phase 2
+**Status:** Completed
+**Depends on:** Phase A
 
-Separate color (and optional opacity) for Arabic diacritics (Harakat/Tashkeel) without changing HarfBuzz shaping.
+### Track B1 — RenderBridge worker
 
-### Extension points
+Move HarfBuzz shaping, EffectGraph, and WritingMotionEngine off the main thread.
 
-- **Style model** (document/block style, e.g. `src/lib/document/index.ts`):
+- Formalize `RenderBridge` contract (already abstracted in `src/lib/worker/RenderBridge.ts`)
+- Implement `WorkerRenderBridge` using a dedicated `render.worker.ts`
+- UI calls `RenderBridge` — `MainThreadRenderBridge` and `WorkerRenderBridge` are interchangeable
+- Add rendering benchmarks (render time per page, per block, per effect)
 
-```ts
-type ArabicMarksStyle = {
-  enabled: boolean
-  color: string
-  opacity: number
-  inheritEffects: boolean
-}
+### Track B2 — Render caching
 
-// Example:
-arabicMarks: {
-  enabled: true,
-  color: '#b23a48',
-  opacity: 1,
-  inheritEffects: true
-}
-```
+- Block-level cache keyed by `blockHash` (already sketched in `src/lib/rendering/blockHash.ts`)
+- Cache invalidation on document mutation only; session changes never invalidate
+- Per-page cache; cross-page cache for shared pen/paper
 
-- **Scene roles** (e.g. `src/types/SceneGraph.ts`):
+### Non-goals (Phase B)
 
-```ts
-type GlyphRole =
-  | 'letter'
-  | 'diacritic'
-  | 'punctuation'
-  | 'other'
-```
+- Rewriting the SVG renderer
+- GPU/WebGL path (stub `supportsGPU: false` in `SVG_CAPABILITIES` — leave for later)
 
-- **Classification:** after HarfBuzz, using shaped glyph / Unicode cluster information — **not** raw string character index (HarfBuzz can reorder marks). Recognize common Arabic combining marks including Fatha, Damma, Kasra, Fathatan, Dammatan, Kasratan, Shadda, Sukun, Maddah, and Hamza-related marks where applicable.
+---
 
-- **Materials:**
+## Phase C — Arabic Layout
 
-```ts
-inkBindings: {
-  letter: 'primaryInk',
-  diacritic: 'diacriticInk'
-}
-```
+**Status:** Completed
+**Depends on:** Phase B
 
-When `inheritEffects` is on, diacritics still receive pressure, feather, bleed, grain, dry ink, edge roughness, etc. — only the base color differs.
+### Track C1 — Word-aware wrapping
 
-### UI
+Replace glyph-advance soft-wrap in `LayoutEngine` with word-boundary-aware wrapping for Arabic and Latin. Wrapping must not break within connected Arabic letter groups.
 
-Style → Ink / Typography → **ARABIC MARKS**: toggle separate diacritic color, letter color, diacritic color, opacity, match ink effects.
+### Track C2 — Bidi / mixed-script layout
 
-### Tests
-
-Reordered Harakat after shaping must keep correct roles and positioning.
-
-### Non-goals
-
-- Modifying HarfBuzz shaping
-- Special-casing diacritic color inside `SvgRenderer` without semantic `GlyphRole` / bindings
-
-### Pipeline slot
+Full bidirectional layout pipeline:
 
 ```text
-Arabic Text → HarfBuzz → Glyph Geometry → GlyphClassification → Writing Motion → Effect Graph → Paper → Scene → SVG
+Input
+ ↓
+Unicode normalization
+ ↓
+Bidi analysis (UAX #9)
+ ↓
+Script runs
+ ↓
+HarfBuzz shaping per run
+ ↓
+Glyph clusters
+ ↓
+Word / line layout
+ ↓
+Writing order
+ ↓
+Motion → Effects
 ```
 
----
+Support: Arabic, Latin, digits, punctuation, mixed-direction text, bidi embedding, line breaks.
 
-## Phase 3 — Effects 2.0
+### Track C3 — Arabic cluster/mark improvements
 
-**Status:** Completed  
-**Sequence dependency:** Phase 2.5  
-**Historical note:** Phase 3 was implemented before the later addition of Phase 2.5; its existing functionality does not require Phase 2.5 to remain usable.
+- Ligature-aware motion (lam-alef and connected Naskh forms must not "float" as isolated glyphs)
+- Writing-order model: logical → bidi/shaping → visual → writing → animation
 
-Document-owned effect stack, card UI (enable/reorder/duplicate/remove), new ink effects. Motion owns letter geometry variation; effects own ink look only.
+### Non-goals (Phase C)
 
----
-
-## Phase 4A — Animation Preview
-
-**Status:** Completed (formerly “Phase 4”)  
-**Depends on:** Phase 3
-
-Preview-only progressive Write animation. No video export in this phase.
-
-- Store: `animation: { playing, speed, pauseBetweenLines, naturalPauses, progress }` (`AnimationState` in `src/hooks/useEditorStore.ts`)
-- **Write** control on canvas/toolbar; progress in status
-- After SVG render, reveal glyphs by writing order; prefer opacity/clip keyed to scene glyph ids
-- Avoid re-running HarfBuzz every frame
-- Speed multiplier; optional line-break pauses; seeded natural pauses
-
-**Primary UI:** `src/components/Preview/Preview.tsx`
-
-### Non-goals (4A)
-
-- Video / GIF / WebM / MP4 export (see Phase 4B)
+- Changing HarfBuzz shaping behavior
+- Changing `GlyphClassification` Unicode ranges except to fix bugs
 
 ---
 
-## Phase 4B — Video Export
+## Phase D — Realism
 
-**Status:** Completed  
-**Depends on:** Phase 4A
+**Status:** Completed
+**Depends on:** Phase C
 
-First-class deterministic animation export — **not** browser screen recording. Promotes the former Phase 5 stretch “Animated export” and builds on the existing stub at `src/lib/export/animation.ts`.
+### Track D1 — Stroke-path animation
 
-### Architecture
+Replace opacity/clip reveal with true stroke-path animation:
 
 ```text
-Render scene once
-  → store glyph/stroke geometry + writing order + timing
-  → frame-specific visibility / transforms
-  → capture frames
-  → encode
+glyph outline
+ ↓
+stroke sequence
+ ↓
+pen movement
+ ↓
+ink deposition
+ ↓
+paper interaction
 ```
 
-```ts
-interface AnimationRenderer {
-  renderFrame(scene: DocumentScene, time: number): RenderedFrame
-}
-```
+Implemented as an **additional animation layer** on top of, not replacing, the current `writingReveal` system.
 
-Shared by preview and export:
+### Track D2 — Improved pressure + pen lift
+
+- Pressure varies between words (pen lift)
+- Paper fiber direction affecting bleed
+- Per-writer "hand" profiles (saved motion + pressure + slant)
+
+### Track D3 — Render quality profile
 
 ```text
-Preview → AnimationRenderer → Frame sequence → VideoEncoder
+Draft    — reduced grain, simplified effects, lower resolution
+Standard — normal quality
+High     — full effects, high resolution
+Production — maximum quality for export
 ```
 
-### Data model (export / timeline)
-
-```ts
-type WritingAnimation = {
-  enabled: boolean
-  duration: number
-  fps: number
-  speed: number
-  pauseBetweenLines: boolean
-  naturalPauses: boolean
-  revealMode: 'writing' | 'movement' | 'writing-and-movement'
-}
-```
-
-Writing order: lines → glyphs, for natural progressive reveal.
-
-### Formats roadmap
-
-1. **WebM** — MediaRecorder (fast preview) ✅
-2. **MP4 (H.264)** — FFmpeg.wasm frame encode ✅
-3. **GIF** — subsequent format
-
-### UI
-
-Export → Static (SVG/PDF/PNG/JPG) vs Animated (Video). Video dialog: format (MP4 / WebM), resolution (including 1080×1920 / 1080×1080 / 1920×1080), FPS, duration, animation mode, background (paper / transparent), progress + cancel.
-
-MP4 path: `DocumentScene → FrameRenderer → PNG sequence → FFmpeg.wasm → H.264`. Shared frame loop in `src/lib/video/FrameRenderer.ts`.
-
-### Performance
-
-Async export, progress UI, cancellation, non-blocking editor, controlled FPS, cached scene geometry, deterministic seeds, optional lower-resolution preview export.
-
-### Non-goals
-
-- Screen-recording the browser tab
-- Blocking the editor during encode
-- Re-running HarfBuzz per frame
+Wire `RenderContext.settings.quality` (already defined as `'draft' | 'high'`) to effect intensity.
 
 ---
 
-## Phase 5 — Advanced Document Composition
+## Phase E — Export
 
-**Status:** Completed  
-**Sequence dependency:** Phase 4B  
-**Status note:** Phase 5A shipped earlier; plugin effects registration completed this phase.
+**Status:** In progress
+**Depends on:** Phase D
 
-### Phase 5A — Completed
+### Deliverables
 
-Multi-text boxes, per-block styles/motion/effects, multi-select, copy/paste style, signature & written date blocks, block-aware scene groups, Write order.
-
-### Already shipped
-
-Multi-page list, saved style presets, custom motion profiles.
-
-### Plugin effects — Completed
-
-- Plugins register via [`src/lib/plugins/registry.ts`](src/lib/plugins/registry.ts) into `EFFECT_REGISTRY` + `EFFECT_META`
-- Builtin bootstrap (`inkFade`) loaded from Workspace
-- Animated export → **Phase 4B** (not a Phase 5 stretch)
+1. **E0 — FSA Save / Save As / Open** — File System Access API with in-place overwrite; retained `FileSystemFileHandle` in session; `downloadBlob` fallback.
+2. **E1 — First-class `exportBookPdf`** — `src/lib/export/bookPdf.ts`; production quality by default; used by ExportDialog, MenuBar, batch export.
+3. **E2 — Production GIF + video** — `GifExporter` using `gifenc`; `VideoExportFormat` extended with `'gif'`; final exports use `quality: 'production'`; production-DPI video resolution; deterministic seeds.
+4. **E3 — Shared CSV pipeline** — `src/lib/batch/csvParse.ts` + `pageFactory.ts` + `importCsv.ts` + `batchDocument.ts`; both import and batch export use the same factory.
+5. **E4 — CSV import UI** — preview + append pages to open document via `importCsvPages` (history push).
+6. **E5 — CSV batch export UI** — build ephemeral batch doc → `exportBookPdf` + optional ZIP of PNGs; never mutates editor store.
 
 ---
 
-## Phase 5.5 — Social Media Canvas
+## Phase F — Product
 
-**Status:** Completed  
-**Depends on:** Phase 5
+**Status:** Pending
+**Depends on:** Phase E
 
-Page presets beyond physical paper (today: A4 + Letter via `PAGE_SIZES` in `src/lib/units/index.ts`). Canvas zoom/fit keeps display responsibility.
+- Smarter assistant (detect poetry vs letter vs social caption; suggest font/pen accordingly)
+- PWA / offline (fonts + last book in service worker cache)
+- Project management (duplicate, version, archive)
+- Cloud sync (local-first, then optional sync; share link)
+- Collaboration (future)
+- Template marketplace
 
-### Extension points
+---
 
-```ts
-type PagePreset = {
-  id: string
-  name: string
-  category: 'paper' | 'social' | 'custom'
-  width: number
-  height: number
-  unit: 'px' | 'mm' | 'pt'
-}
+## Combined product example (target capability)
+
+```text
+Social Media
+ → Instagram Story 1080×1920
+ → Arabic handwriting with harakat
+ → Separate diacritic color
+ → Writing motion (fountain-pen)
+ → Stroke-path write-on animation
+ → Signature + date
+ → Export MP4 1080×1920
 ```
-
-### Social Media presets
-
-| Platform | Format | Size |
-|----------|--------|------|
-| Instagram | Square | 1080 × 1080 |
-| Instagram | Portrait | 1080 × 1350 |
-| Instagram | Story / Reel | 1080 × 1920 |
-| TikTok | Vertical | 1080 × 1920 |
-| YouTube | Landscape | 1920 × 1080 |
-| YouTube | Shorts | 1080 × 1920 |
-| Facebook | Post | 1080 × 1080 |
-| Facebook | Portrait | 1080 × 1350 |
-| Facebook | Story | 1080 × 1920 |
-| X / Twitter | Post | 1600 × 900 |
-| X / Twitter | Square | 1080 × 1080 |
-
-Physical paper category: A4, A5, Letter, Legal, Custom.
-
-### UI
-
-PAGE → Preset category (Physical Paper / Social Media / Custom) → Format → dimensions; Custom Size. Safe area guides: show safe area, center guide, thirds (especially vertical social / Reels / Stories).
-
-### Pairing
-
-Social dimensions feed Phase 4B export resolutions for handwritten social content.
-
----
-
-## Combined product example
-
-A later implementation pass can compose:
-
-Social Media → Instagram Story 1080×1920 → Arabic handwriting → diacritic color → writing motion → fountain-pen effects → Write animation → signature + date → export WebM 1080×1920
-
-Result: an animated Arabic handwritten social story, not only a static image.
 
 ---
 
 ## Non-goals (global)
 
 - Rewriting HarfBuzz / OpenType / RenderBridge contracts
-- Worker bridge migration as a prerequisite for these tracks
-- Solving video by recording the browser screen
-- Changing the core pipeline instead of using the additive extension points above
+- Screen-recording the browser tab as a video export strategy
+- Building a generic text editor (AZURA is a composition and rendering tool)
+- Worker bridge migration as a prerequisite for rendering correctness

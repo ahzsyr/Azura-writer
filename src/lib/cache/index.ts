@@ -1,16 +1,31 @@
 export type CacheStats = {
   hits: number
   misses: number
+  evictions: number
 }
 
+/**
+ * Bounded LRU cache. Insertion/access order is Map iteration order —
+ * on overflow the oldest key is evicted. Caps are critical for Safari,
+ * which reloads tabs under memory pressure when scene/glyph Maps grow
+ * unbounded across keystrokes and page switches.
+ */
 export class StageCache<T> {
   private map = new Map<string, T>()
-  stats: CacheStats = { hits: 0, misses: 0 }
+  private readonly maxEntries: number
+  stats: CacheStats = { hits: 0, misses: 0, evictions: 0 }
+
+  constructor(maxEntries = 64) {
+    this.maxEntries = Math.max(1, maxEntries)
+  }
 
   get(key: string): T | undefined {
     const v = this.map.get(key)
     if (v !== undefined) {
       this.stats.hits++
+      // Refresh LRU order
+      this.map.delete(key)
+      this.map.set(key, v)
       return v
     }
     this.stats.misses++
@@ -18,7 +33,14 @@ export class StageCache<T> {
   }
 
   set(key: string, value: T): T {
+    if (this.map.has(key)) this.map.delete(key)
     this.map.set(key, value)
+    while (this.map.size > this.maxEntries) {
+      const oldest = this.map.keys().next().value as string | undefined
+      if (oldest === undefined) break
+      this.map.delete(oldest)
+      this.stats.evictions++
+    }
     return value
   }
 
@@ -28,7 +50,7 @@ export class StageCache<T> {
 
   clear() {
     this.map.clear()
-    this.stats = { hits: 0, misses: 0 }
+    this.stats = { hits: 0, misses: 0, evictions: 0 }
   }
 
   get size() {
@@ -46,12 +68,21 @@ export type CacheHub = {
   snapshot(): Record<string, CacheStats & { size: number }>
 }
 
+/** Per-stage caps tuned for Safari — scenes are the heaviest entries. */
+export const CACHE_LIMITS = {
+  layout: 48,
+  glyphs: 48,
+  effects: 24,
+  scene: 6,
+  render: 8,
+} as const
+
 export function createCacheHub(): CacheHub {
-  const layout = new StageCache()
-  const glyphs = new StageCache()
-  const effects = new StageCache()
-  const scene = new StageCache()
-  const render = new StageCache()
+  const layout = new StageCache(CACHE_LIMITS.layout)
+  const glyphs = new StageCache(CACHE_LIMITS.glyphs)
+  const effects = new StageCache(CACHE_LIMITS.effects)
+  const scene = new StageCache(CACHE_LIMITS.scene)
+  const render = new StageCache(CACHE_LIMITS.render)
   return {
     layout,
     glyphs,

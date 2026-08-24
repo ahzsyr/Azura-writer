@@ -1,4 +1,4 @@
-import type { WriterBlock } from '@/lib/document'
+import type { WriterBlock, WriterDocument } from '@/lib/document'
 
 export type BlockHashLayout = {
   penPressure: number
@@ -55,4 +55,48 @@ export function hashBlock(block: WriterBlock, layout: BlockHashLayout): string {
     layout.lineSpacing ?? null,
   ]
   return parts.join('|')
+}
+
+/**
+ * Compute a deterministic cache key for an entire page, incorporating:
+ * - The ordered list of block hashes for all blocks on the page
+ * - Paper settings (paperId, paperOverrides, pageSize, orientation)
+ *
+ * Invalidation rules:
+ * - Block content/style/motion/effects/visibility change → new block hash → new page key
+ * - Page paper / size / margins change → new page key directly
+ * - Session-only changes (selection, zoom, dialogs, saveStatus) → hashes unchanged
+ * - `invalidateGeometryCaches()` → clears the block-fragment Map that this key indexes
+ */
+export function hashPage(doc: WriterDocument, pageId: string): string {
+  const page = doc.pages.find((p) => p.id === pageId)
+  const blocksOnPage = doc.blocks.filter((b) => b.pageId === pageId && b.visible !== false)
+  const blockHashes = blocksOnPage.map((b) =>
+    hashBlock(b, {
+      penPressure: b.style.penPressure,
+      writingSpeed: doc.layout.writingSpeed,
+      pageSize: doc.pageSize,
+      orientation: doc.orientation,
+      customPage: doc.customPage,
+      margins: doc.layout.margins,
+      fontSize: b.style.fontSize as number,
+      letterSpacing: b.style.letterSpacing as number,
+      lineSpacing: b.style.lineSpacing,
+    }),
+  )
+  const parts = [
+    pageId,
+    doc.pageSize,
+    doc.orientation,
+    JSON.stringify(doc.customPage ?? null),
+    doc.paperId,
+    JSON.stringify(doc.paperOverrides),
+    doc.uploadedPaperUrl ?? null,
+    JSON.stringify(doc.layout.margins),
+    // Per-page paper overrides (DocumentPage.paperOverrides) can further
+    // customise the paper; include them in the page key.
+    JSON.stringify(page?.paperOverrides ?? null),
+    ...blockHashes,
+  ]
+  return parts.join('||')
 }

@@ -166,9 +166,12 @@ function buildGroupPaths(
   inkItems: DocumentScene['ink'],
   style: InkStyle,
   glyphIndexStart: { value: number },
+  opts?: { fillOnly?: boolean; strokeReveal?: boolean },
 ): string {
   const byId = scene.geometries
   const idSet = new Set(geometryIds)
+  const fillOnly = opts?.fillOnly === true
+  const strokeReveal = opts?.strokeReveal !== false
   return inkItems
     .filter((item) => idSet.has(item.geometryId))
     .map((item) => {
@@ -177,15 +180,19 @@ function buildGroupPaths(
       const mat = scene.materials[item.materialId]
       const fill = (mat?.color as string) ?? '#111'
       const op = (mat?.opacity as number) ?? 1
-      const attrs = penPathAttrs(
-        {
-          ...style,
-          gloss: mat?.gloss ?? style.gloss,
-          grain: mat?.grain ?? style.grain,
-        },
-        fill,
-        op,
-      )
+      // Signature SVG photos are filled artwork — pen stroke attrs draw a contour
+      // ring that shows up as "lines around the signature" in video export.
+      const attrs = fillOnly
+        ? `fill="${fill}" fill-opacity="${op}"`
+        : penPathAttrs(
+            {
+              ...style,
+              gloss: mat?.gloss ?? style.gloss,
+              grain: mat?.grain ?? style.grain,
+            },
+            fill,
+            op,
+          )
       const isReal = g.kind === 'glyph' && g.glyphId >= 0
       const di = isReal ? glyphIndexStart.value++ : -1
       // Bounds center (not transform.e/f) — SVG signature strokes share one
@@ -200,8 +207,9 @@ function buildGroupPaths(
         g.kind === 'glyph' && typeof g.lineIndex === 'number' && Number.isFinite(g.lineIndex)
           ? Math.max(0, Math.floor(g.lineIndex))
           : 0
-      const dataAttr = `data-glyph-index="${di}" data-line-index="${lineIdx}" data-role="${role}" data-ink-glyph="1" data-x="${cx.toFixed(2)}" data-y="${cy.toFixed(2)}" data-w="${gw.toFixed(2)}" class="ink-glyph"`
-      if (style.nibType === 'calligraphy') {
+      const revealAttr = strokeReveal ? '' : ' data-stroke-reveal="0"'
+      const dataAttr = `data-glyph-index="${di}" data-line-index="${lineIdx}" data-role="${role}" data-ink-glyph="1"${revealAttr} data-x="${cx.toFixed(2)}" data-y="${cy.toFixed(2)}" data-w="${gw.toFixed(2)}" class="ink-glyph"`
+      if (!fillOnly && style.nibType === 'calligraphy') {
         const angle = (style.angleDeg * Math.PI) / 180
         const ox = Math.cos(angle) * style.strokeWidth * 0.35
         const oy = Math.sin(angle) * style.strokeWidth * 0.35
@@ -382,10 +390,14 @@ function buildInkGroupContent(
   if (grp.image?.href) {
     const di = glyphIndex.value++
     const op = Math.max(0, Math.min(1, grp.image.opacity ?? 1))
-    return `<image href="${escapeXml(grp.image.href)}" x="0" y="0" width="${grp.image.width}" height="${grp.image.height}" preserveAspectRatio="xMidYMid meet" opacity="${op}" data-glyph-index="${di}" data-line-index="0" data-ink-glyph="1" data-ink-image="1" data-x="${(grp.image.width / 2).toFixed(2)}" data-y="${(grp.image.height / 2).toFixed(2)}" data-w="${grp.image.width.toFixed(2)}" class="ink-glyph"/>`
+    return `<image href="${escapeXml(grp.image.href)}" x="0" y="0" width="${grp.image.width}" height="${grp.image.height}" preserveAspectRatio="xMidYMid meet" opacity="${op}" data-glyph-index="${di}" data-line-index="0" data-ink-glyph="1" data-ink-image="1" data-stroke-reveal="0" data-x="${(grp.image.width / 2).toFixed(2)}" data-y="${(grp.image.height / 2).toFixed(2)}" data-w="${grp.image.width.toFixed(2)}" class="ink-glyph"/>`
   }
+  const isSignature = grp.blockType === 'signature'
   const groupStyle = { ...(grp.inkStyle ?? style), strokeWidth: grp.strokeWidth }
-  return buildGroupPaths(scene, grp.geometryIds, grp.ink, groupStyle, glyphIndex)
+  return buildGroupPaths(scene, grp.geometryIds, grp.ink, groupStyle, glyphIndex, {
+    fillOnly: isSignature,
+    strokeReveal: !isSignature,
+  })
 }
 
 function buildEditorInkLayers(scene: DocumentScene): import('@/lib/rendering/RenderContext').InkEditorLayer[] {

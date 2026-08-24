@@ -364,6 +364,8 @@ export async function exportScene(
   return RasterExporter.export(ctx, scene, options)
 }
 
+export { exportBookPdf, type BookPdfOptions } from './bookPdf'
+
 export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

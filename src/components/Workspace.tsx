@@ -20,6 +20,7 @@ import { useEditorSettings } from '@/hooks/useEditorSettings'
 import { Button } from '@/components/ui/button'
 import { preloadHarfBuzz } from '@/lib/typography/HarfBuzz'
 import { NAV_GROUPS } from '@/components/shell/navGroups'
+import { migrateLocalStorageToIdb } from '@/lib/persistence'
 
 type MobileDrawer = 'none' | 'tools' | 'inspector'
 
@@ -79,11 +80,12 @@ export function Workspace() {
 
     if (isRendering && !wasRendering) setLiveAnnouncement('Rendering…')
     else if (!isRendering && wasRendering) setLiveAnnouncement('')
-    if (prevSave === 'saving' && saveStatus === 'saved') setLiveAnnouncement('Saved')
+    if (prevSave.status === 'saving' && saveStatus.status === 'saved') setLiveAnnouncement('Saved')
   }, [isRendering, saveStatus])
 
   useEffect(() => {
     void preloadHarfBuzz()
+    void migrateLocalStorageToIdb()
   }, [])
 
   useEffect(() => {

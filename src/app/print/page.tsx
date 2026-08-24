@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { createMainThreadRenderBridge } from '@/lib/worker/RenderBridge'
+import type { RenderParams } from '@/lib/worker/RenderBridge'
 import { resolvePagePt } from '@/lib/units'
 
 export default function PrintPage() {
@@ -14,7 +15,8 @@ export default function PrintPage() {
     let cancelled = false
     ;(async () => {
       const bridge = createMainThreadRenderBridge()
-      const scene = await bridge.buildScene(document)
+      const printParams: RenderParams = { activePageId: document.activePageId, quality: 'high' }
+      const scene = await bridge.buildScene(document, printParams)
       const out = await bridge.render(scene, document)
       if (!cancelled) {
         setSvgMarkup(out.markup)

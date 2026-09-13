@@ -175,10 +175,9 @@ export function collectGlyphs(
   diacriticMode: DiacriticMode = 'afterLetters',
 ): SVGElement[] {
   const nodes = host.querySelectorAll('[data-ink-glyph="1"], .ink-glyph')
-  const blockOrder = new Map<string, number>()
-  let nextBlock = 0
 
-  const entries: GlyphEntry[] = []
+  type RawEntry = GlyphEntry & { zIndex: number }
+  const entries: RawEntry[] = []
   for (const node of Array.from(nodes)) {
     const el = node as SVGElement
     const idx = Number(el.getAttribute('data-glyph-index'))
@@ -191,10 +190,12 @@ export function collectGlyphs(
     const writeDirAttr = group?.getAttribute('data-write-dir')
     const dir: WriteDir =
       writeDirAttr === 'ltr' || writeDirAttr === 'rtl' ? writeDirAttr : fallbackDir
-    if (!blockOrder.has(blockId)) blockOrder.set(blockId, nextBlock++)
+    const zRaw = Number(group?.getAttribute('data-z-index'))
+    const zIndex = Number.isFinite(zRaw) ? zRaw : 0
     entries.push({
       el,
-      blockOrd: blockOrder.get(blockId)!,
+      blockOrd: 0, // filled after z-sort
+      zIndex,
       dir,
       x: Number.isFinite(x) ? x : 0,
       y: Number.isFinite(y) ? y : 0,
@@ -204,7 +205,27 @@ export function collectGlyphs(
     })
   }
 
-  // Group by block document order, then apply writing-direction order per block.
+  // Layers panel: Top = front (higher z). Write back→front so animation follows stack order.
+  const blockIdsByZ = [
+    ...new Map(
+      entries.map((e) => {
+        const group = e.el.closest('[data-block-id]') as Element | null
+        const id = group?.getAttribute('data-block-id') ?? '__default__'
+        return [id, e.zIndex] as const
+      }),
+    ).entries(),
+  ].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+
+  const blockOrder = new Map<string, number>()
+  blockIdsByZ.forEach(([id], i) => blockOrder.set(id, i))
+
+  for (const e of entries) {
+    const group = e.el.closest('[data-block-id]') as Element | null
+    const id = group?.getAttribute('data-block-id') ?? '__default__'
+    e.blockOrd = blockOrder.get(id) ?? 0
+  }
+
+  // Group by block z-order, then apply writing-direction order per block.
   const byBlock = new Map<number, GlyphEntry[]>()
   for (const e of entries) {
     const list = byBlock.get(e.blockOrd)
@@ -356,6 +377,10 @@ export type RevealScheduleOptions = {
    * Adds Perlin-like micro-rhythm variation per letter.
    */
   naturalVariation?: number
+  /** Hold full page with no reveal before writing starts (ms). Default 0. */
+  pauseBeforeMs?: number
+  /** Hold completed frame after writing finishes (ms). Default 0. */
+  pauseAfterMs?: number
 }
 
 export type RevealSchedule = {
@@ -472,6 +497,27 @@ export function buildRevealSchedule(options: RevealScheduleOptions): RevealSched
     revealAtMs,
     durationMs: glyphCount === 0 ? 0 : revealAtMs[glyphCount - 1]!,
     baseDelayMs,
+  }
+}
+
+/**
+ * Offset reveal times by an intro pause and extend total duration by an outro pause.
+ * Writing cadence itself is unchanged — only the timeline envelope expands.
+ */
+export function applyIntroOutroPauses(
+  schedule: RevealSchedule,
+  pauseBeforeMs: number,
+  pauseAfterMs: number,
+): RevealSchedule {
+  const before = Math.max(0, pauseBeforeMs)
+  const after = Math.max(0, pauseAfterMs)
+  if (before === 0 && after === 0) return schedule
+  const revealAtMs = schedule.revealAtMs.map((t) => t + before)
+  const writingMs = schedule.revealAtMs.length === 0 ? 0 : schedule.durationMs
+  return {
+    ...schedule,
+    revealAtMs,
+    durationMs: writingMs + before + after,
   }
 }
 

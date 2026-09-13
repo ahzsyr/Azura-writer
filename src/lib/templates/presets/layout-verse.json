@@ -1,0 +1,87 @@
+{
+  "id": "layout-verse",
+  "name": "Verse",
+  "description": "Centered Arabic verse / ayah layout with generous line height.",
+  "category": "letter",
+  "tags": ["layout", "poetry", "verse"],
+  "thumbnailColor": "#eef2e6",
+  "book": {
+    "title": "Verse",
+    "pageSize": "A4",
+    "orientation": "portrait",
+    "fontId": "scheherazade",
+    "penId": "calligraphy",
+    "paperId": "blank"
+  },
+  "pages": [
+    {
+      "id": "tpl-page-1",
+      "name": "Verse"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "tpl-verse",
+      "type": "text",
+      "role": "verse",
+      "templateSlot": "VerseBox",
+      "pageId": "tpl-page-1",
+      "text": "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+      "blockTransform": {
+        "xPt": 72,
+        "yPt": 280,
+        "scale": 1,
+        "rotationDeg": 0,
+        "width": 451.28,
+        "height": 120
+      },
+      "style": {
+        "fontId": "scheherazade",
+        "fontSize": 28,
+        "penId": "calligraphy",
+        "penParamOverrides": {},
+        "inkColor": "#1f2937",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 2.1,
+        "penPressure": 0.85,
+        "textDirection": "rtl",
+        "alignment": "center",
+        "writingAngleDeg": 0,
+        "arabicMarks": {
+          "enabled": true,
+          "color": "#b23a48",
+          "opacity": 0.85,
+          "inheritEffects": true
+        }
+      },
+      "writingMotion": {
+        "preset": "calligraphic",
+        "enabled": true,
+        "amount": 0.3,
+        "baselineDrift": 0.05,
+        "rotationVariation": 0.05,
+        "scaleVariation": 0.04,
+        "spacingVariation": 0.04,
+        "pressureVariation": 0.55,
+        "frequency": 0.8,
+        "seed": 21
+      },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 0
+    }
+  ],
+  "layout": {
+    "fontSize": 28,
+    "letterSpacing": 0,
+    "lineSpacing": 2.1,
+    "margins": {
+      "top": 72,
+      "right": 72,
+      "bottom": 72,
+      "left": 72
+    }
+  }
+}

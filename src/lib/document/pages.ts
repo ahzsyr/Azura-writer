@@ -65,6 +65,19 @@ export function movePage(doc: WriterDocument, pageId: string, direction: -1 | 1)
   return { ...doc, pages: renumberPages(pages), book: touchBookModified(doc.book) }
 }
 
+export function reorderPages(doc: WriterDocument, orderedIds: string[]): WriterDocument {
+  if (orderedIds.length !== doc.pages.length) return doc
+  const byId = new Map(doc.pages.map((p) => [p.id, p]))
+  if (!orderedIds.every((id) => byId.has(id))) return doc
+  if (orderedIds.every((id, i) => doc.pages[i]?.id === id)) return doc
+
+  return {
+    ...doc,
+    pages: renumberPages(orderedIds.map((id) => byId.get(id)!)),
+    book: touchBookModified(doc.book),
+  }
+}
+
 export function renamePage(doc: WriterDocument, pageId: string, name: string): WriterDocument {
   const pages = doc.pages.map((p) =>
     p.id === pageId ? { ...p, name: name.trim() || p.name } : p,

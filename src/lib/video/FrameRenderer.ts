@@ -44,6 +44,14 @@ export type PreparedExport = {
   strokeLayer?: PreparedStrokeLayer
 }
 
+type ReleasableCanvas = HTMLCanvasElement | OffscreenCanvas
+
+export function releaseCanvas(canvas: ReleasableCanvas | null | undefined): void {
+  if (!canvas) return
+  canvas.width = 0
+  canvas.height = 0
+}
+
 /** Prepare offscreen SVG + reveal schedule from a finished DocumentScene. */
 export async function prepareAnimationExport(
   ctx: RenderContext,
@@ -127,6 +135,7 @@ export async function forEachAnimationFrame(
 
 export function disposeAnimationExport(preparedExport: PreparedExport): void {
   animationRenderer.dispose(preparedExport.prepared)
+  releaseCanvas(preparedExport.prepared.canvas)
   if (preparedExport.strokeLayer) {
     strokeRevealLayer.dispose(preparedExport.strokeLayer)
   }

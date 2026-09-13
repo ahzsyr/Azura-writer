@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { PAPER_PRESETS } from '@/lib/paper/Engine'
 import { blocksOnPage } from '@/lib/document'
@@ -100,6 +101,13 @@ export function PageThumbnails({
   const movePageUp = useEditorStore((s) => s.movePageUp)
   const movePageDown = useEditorStore((s) => s.movePageDown)
   const duplicateActivePage = useEditorStore((s) => s.duplicateActivePage)
+  const renamePage = useEditorStore((s) => s.renamePage)
+  const reorderPages = useEditorStore((s) => s.reorderPages)
+  const [view, setView] = useState<'grid' | 'list'>('grid')
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [dropId, setDropId] = useState<string | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [draftName, setDraftName] = useState('')
 
   const paper = PAPER_PRESETS.find((p) => p.id === doc.paperId)
   const paperColor = paper?.baseColor ?? '#f7f3ea'
@@ -107,12 +115,57 @@ export function PageThumbnails({
   const pattern = paper?.pattern ?? undefined
 
   const isVertical = orientation === 'vertical'
-  const listClass = isVertical
+  const listClass = view === 'list'
     ? 'flex flex-col gap-1.5 overflow-y-auto'
-    : 'flex gap-2 overflow-x-auto pb-1'
+    : isVertical
+      ? 'grid grid-cols-2 gap-1.5 overflow-y-auto'
+      : 'flex gap-2 overflow-x-auto pb-1'
+
+  function commitRename(pageId: string) {
+    const name = draftName.trim()
+    if (name) renamePage(pageId, name)
+    setRenamingId(null)
+  }
+
+  function onDropPage(targetId: string) {
+    if (!dragId || dragId === targetId) {
+      setDragId(null)
+      setDropId(null)
+      return
+    }
+    const ordered = doc.pages.map((p) => p.id)
+    const from = ordered.indexOf(dragId)
+    const to = ordered.indexOf(targetId)
+    if (from >= 0 && to >= 0) {
+      ordered.splice(from, 1)
+      ordered.splice(to, 0, dragId)
+      reorderPages(ordered)
+    }
+    setDragId(null)
+    setDropId(null)
+  }
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] ui-muted">
+          Page {doc.pages.findIndex((p) => p.id === doc.activePageId) + 1} / {doc.pages.length}
+        </span>
+        <div className="flex rounded-md border border-stone-200 p-0.5 text-[10px]">
+          {(['grid', 'list'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={`rounded px-1.5 py-0.5 capitalize ${
+                view === mode ? 'bg-stone-800 text-white' : 'text-stone-500 hover:bg-stone-100'
+              }`}
+              onClick={() => setView(mode)}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className={listClass}>
         {doc.pages.map((p) => {
           const active = p.id === doc.activePageId
@@ -121,20 +174,42 @@ export function PageThumbnails({
           const pageBlocks = blocksOnPage(doc, p.id)
           const blockCount = pageBlocks.length
           const blockTypes = pageBlocks.map((b) => b.type)
+          const list = view === 'list'
 
           return (
             <div
               key={p.id}
-              className={`group shrink-0 rounded-md border p-1.5 transition-all cursor-pointer ${
+              draggable={renamingId !== p.id}
+              onDragStart={() => setDragId(p.id)}
+              onDragEnter={() => setDropId(p.id)}
+              onDragOver={(e) => e.preventDefault()}
+              onDragEnd={() => {
+                setDragId(null)
+                setDropId(null)
+              }}
+              onDrop={() => onDropPage(p.id)}
+              className={`group relative shrink-0 rounded-md border p-1.5 transition-all cursor-pointer ${
                 active
                   ? 'border-stone-700 ring-1 ring-stone-700 bg-stone-50/80 shadow-sm'
                   : 'border-stone-200 hover:border-stone-400 hover:shadow-sm'
-              }`}
+              } ${dragId === p.id ? 'opacity-60' : ''}`}
             >
-              <button
-                type="button"
-                className="block w-full text-left"
+              {dropId === p.id && dragId !== p.id && (
+                <div className="absolute -top-1 left-1 right-1 h-0.5 rounded-full bg-stone-800" />
+              )}
+              <div
+                role="button"
+                tabIndex={0}
+                className={list ? 'flex w-full items-center gap-2 text-left' : 'block w-full text-left'}
                 onClick={() => setActivePage(p.id)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return
+                  if (e.key === 'Enter' || e.key === ' ') setActivePage(p.id)
+                }}
+                onDoubleClick={() => {
+                  setRenamingId(p.id)
+                  setDraftName(p.name)
+                }}
                 title={p.name}
               >
                 <PageMiniPreview
@@ -144,11 +219,33 @@ export function PageThumbnails({
                   blockCount={blockCount}
                   blockTypes={blockTypes}
                 />
-                <div className="mt-1 max-w-[3.5rem] truncate text-[10px] text-stone-500 text-center">
-                  {p.locked ? '🔒' : p.visible === false ? '🙈' : ''}
-                  {p.name}
+                <div className={list ? 'min-w-0 flex-1' : ''}>
+                  {renamingId === p.id ? (
+                    <input
+                      className="mt-1 w-full rounded border border-stone-300 bg-white px-1 py-0.5 text-[10px]"
+                      value={draftName}
+                      autoFocus
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setDraftName(e.target.value)}
+                      onBlur={() => commitRename(p.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') commitRename(p.id)
+                        if (e.key === 'Escape') setRenamingId(null)
+                      }}
+                    />
+                  ) : (
+                    <div className={`${list ? '' : 'mt-1 text-center'} truncate text-[10px] text-stone-500`}>
+                      {p.locked ? '[Locked] ' : p.visible === false ? '[Hidden] ' : ''}
+                      {p.name}
+                    </div>
+                  )}
+                  {list && (
+                    <div className="text-[9px] text-stone-400">
+                      {blockCount} layer{blockCount === 1 ? '' : 's'}
+                    </div>
+                  )}
                 </div>
-              </button>
+              </div>
               {active && (
                 <div className="mt-1.5 flex flex-wrap gap-0.5">
                   <button

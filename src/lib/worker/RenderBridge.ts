@@ -6,6 +6,7 @@ import { createCacheHub } from '@/lib/cache'
 import { createDiagnosticsService } from '@/lib/diagnostics/DiagnosticsService'
 import { createRngFactory } from '@/lib/random/RNG'
 import { createFontRegistry, type FontRegistry } from '@/lib/fonts/FontLoader'
+import type { FontAsset } from '@/lib/fonts/fontFileMeta'
 import { buildDocumentScene, type BlockSceneFragment } from '@/lib/rendering/RenderingEngine'
 import { getDefaultRenderer } from '@/lib/rendering/SvgRenderer'
 import { SVG_CAPABILITIES } from '@/lib/rendering/Renderer'
@@ -24,6 +25,7 @@ export type RenderParams = {
 export interface RenderBridge {
   buildScene(doc: WriterDocument, params: RenderParams): Promise<DocumentScene>
   render(scene: DocumentScene, doc?: WriterDocument): Promise<RenderOutput>
+  registerFontFace?(font: FontAsset): Promise<void>
   getDiagnostics(): ReturnType<ReturnType<typeof createDiagnosticsService>['snapshot']>
   /** Drop layout/glyph/scene caches so typography changes cannot reuse stale ink. */
   invalidateGeometryCaches(): void
@@ -164,6 +166,11 @@ export function createWorkerRenderBridge(): RenderBridge | null {
         worker.postMessage(msg)
       })
     },
+    async registerFontFace(font) {
+      if (!ready) await readyPromise
+      const msg: import('./render.worker').WorkerRequest = { type: 'REGISTER_FONT_FACE', font }
+      worker.postMessage(msg)
+    },
     invalidateGeometryCaches() {
       const msg: import('./render.worker').WorkerRequest = { type: 'invalidate' }
       worker.postMessage(msg)
@@ -207,6 +214,9 @@ export function createMainThreadRenderBridge(): RenderBridge {
       const out = renderer.render(ctx, scene)
       lastCtx = ctx
       return out
+    },
+    async registerFontFace() {
+      // Main-thread bridge already resolves fonts through FontRegistry.
     },
     invalidateGeometryCaches() {
       sharedCache.clearAll()

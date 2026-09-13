@@ -1,12 +1,13 @@
 {
   "name": "azura-writer",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "postinstall": "node scripts/vendor-harfbuzz.cjs && node scripts/vendor-ffmpeg.cjs && node scripts/discover-fonts.cjs",
     "vendor:harfbuzz": "node scripts/vendor-harfbuzz.cjs",
     "vendor:ffmpeg": "node scripts/vendor-ffmpeg.cjs",
     "fonts:discover": "node scripts/discover-fonts.cjs",
+    "fonts:check-licenses": "node scripts/check-font-licenses.cjs",
     "dev": "node scripts/vendor-harfbuzz.cjs && node scripts/vendor-ffmpeg.cjs && node scripts/discover-fonts.cjs && next dev --turbopack",
     "build": "node scripts/vendor-harfbuzz.cjs && node scripts/vendor-ffmpeg.cjs && node scripts/discover-fonts.cjs && next build",
     "pack:hostinger": "node scripts/pack-hostinger.cjs",

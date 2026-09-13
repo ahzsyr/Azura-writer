@@ -2,10 +2,10 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useEditorStore } from '@/hooks/useEditorStore'
-import { color } from '@/lib/units'
 import { blocksOnPage } from '@/lib/document'
 import { groupTransformCss } from '@/lib/rendering/SvgRenderer'
 import { BlockContextMenu } from '@/components/shell/BlockContextMenu'
+import { FloatingFormatBar } from '@/components/Preview/FloatingFormatBar'
 import {
   snapTransform,
   buildSnapLines,
@@ -13,6 +13,8 @@ import {
   computeSafeAreaRect,
   type SelectionAabb,
 } from '@/lib/guides'
+import { isImageSignature, type WriterBlock } from '@/lib/document'
+import { applySignatureImageFile, pickSignatureImageFile } from '@/lib/signature/loadSignatureImage'
 
 type Props = {
   pageZoom: number
@@ -22,16 +24,52 @@ type Props = {
   svgHostRef?: React.RefObject<HTMLDivElement | null>
 }
 
-type DragMode = 'move' | 'scale-se' | 'scale-ne' | 'scale-sw' | 'scale-nw' | 'rotate' | null
+type DragMode =
+  | 'move'
+  | 'scale-se'
+  | 'scale-ne'
+  | 'scale-sw'
+  | 'scale-nw'
+  | 'resize-e'
+  | 'resize-w'
+  | 'resize-n'
+  | 'resize-s'
+  | 'rotate'
+  | 'marquee'
+  | null
 
 type Bounds = { x: number; y: number; width: number; height: number }
-type BlockXf = { xPt: number; yPt: number; scale: number; rotationDeg: number }
+type BlockXf = {
+  xPt: number
+  yPt: number
+  scale: number
+  rotationDeg: number
+  width?: number
+  height?: number
+}
 
 function outlineStyle(type: string): string {
   if (type === 'signature') return '1px dashed #44403c'
   if (type === 'date') return '1px dotted #44403c'
   if (type === 'writer') return '1px dashed #78716c'
   return '1px solid #44403c'
+}
+
+function isEmptyImageSignatureSlot(b: WriterBlock): boolean {
+  if (b.type !== 'signature') return false
+  if (isImageSignature(b)) return false
+  return b.templateSlot === 'signature-image' || !b.text.trim()
+}
+
+function syntheticSignatureFrame(b: WriterBlock): Bounds {
+  const width = Math.max(
+    80,
+    b.blockTransform.width ??
+      ('imageWidthPt' in b && typeof b.imageWidthPt === 'number' ? b.imageWidthPt : 160) ??
+      160,
+  )
+  const height = Math.max(40, b.blockTransform.height ?? 64)
+  return { x: 0, y: 0, width, height }
 }
 
 /** Visual center of transformed ink in page coordinates (scale/rotate invariant). */
@@ -60,23 +98,24 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
     (s) => s.applyTransformDeltaToSelection,
   )
   const commitBlockTransform = useEditorStore((s) => s.commitBlockTransform)
-  const layout = doc.layout
-  const setLayout = useEditorStore((s) => s.setLayout)
   const setText = useEditorStore((s) => s.setText)
   const updateDateBlock = useEditorStore((s) => s.updateDateBlock)
   const updateSignatureBlock = useEditorStore((s) => s.updateSignatureBlock)
   const duplicateSelected = useEditorStore((s) => s.duplicateSelected)
   const deleteSelected = useEditorStore((s) => s.deleteSelected)
-  const copyStyle = useEditorStore((s) => s.copyStyle)
-  const pasteStyle = useEditorStore((s) => s.pasteStyle)
-  const copySelected = useEditorStore((s) => s.copySelected)
-  const pasteBlocks = useEditorStore((s) => s.pasteBlocks)
   const groupSelected = useEditorStore((s) => s.groupSelected)
   const ungroupSelected = useEditorStore((s) => s.ungroupSelected)
   const alignSelected = useEditorStore((s) => s.alignSelected)
   const guidePrefs = useEditorStore((s) => s.guidePrefs)
   const setActiveSnapLines = useEditorStore((s) => s.setActiveSnapLines)
   const [hover, setHover] = useState(false)
+  const [liveAngle, setLiveAngle] = useState<number | null>(null)
+  const [marquee, setMarquee] = useState<{
+    x0: number
+    y0: number
+    x1: number
+    y1: number
+  } | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const drag = useRef<{
     mode: DragMode
@@ -86,9 +125,13 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
     origY: number
     origScale: number
     origRotation: number
+    origWidth: number
+    origHeight: number
     centerClientX: number
     centerClientY: number
     baseAabb: SelectionAabb
+    pageRectLeft: number
+    pageRectTop: number
   } | null>(null)
   const lastClick = useRef<{ id: string; t: number } | null>(null)
 
@@ -102,7 +145,10 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
   // steals pointer hits from older text boxes after adding a new one.
   const activeBounds: Bounds | undefined =
     layerBounds ??
-    (doc.activeBlockId ? blockBoundsMap[doc.activeBlockId] : undefined)
+    (doc.activeBlockId ? blockBoundsMap[doc.activeBlockId] : undefined) ??
+    (activeBlock && isEmptyImageSignatureSlot(activeBlock)
+      ? syntheticSignatureFrame(activeBlock)
+      : undefined)
 
   const angle = block.rotationDeg ?? 0
   const chromeTransform = activeBounds
@@ -138,9 +184,15 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
   }
 
   const boundsFor = useCallback(
-    (id: string): Bounds | undefined =>
-      inkLayers.find((l) => l.blockId === id)?.bounds ?? blockBoundsMap[id],
-    [inkLayers, blockBoundsMap],
+    (id: string): Bounds | undefined => {
+      const ink =
+        inkLayers.find((l) => l.blockId === id)?.bounds ?? blockBoundsMap[id]
+      if (ink) return ink
+      const b = pageBlocks.find((x) => x.id === id)
+      if (b && isEmptyImageSignatureSlot(b)) return syntheticSignatureFrame(b)
+      return undefined
+    },
+    [inkLayers, blockBoundsMap, pageBlocks],
   )
 
   const onPointerDown = useCallback(
@@ -152,7 +204,10 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
       if (!targetBlock || targetBlock.locked) return
       const bounds =
         state.inkLayers.find((l) => l.blockId === id)?.bounds ??
-        state.blockBoundsMap[id]
+        state.blockBoundsMap[id] ??
+        (targetBlock && isEmptyImageSignatureSlot(targetBlock)
+          ? syntheticSignatureFrame(targetBlock)
+          : undefined)
       if (!bounds) return
 
       const xf = targetBlock.blockTransform
@@ -226,9 +281,13 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
         origY: xf.yPt,
         origScale: xf.scale,
         origRotation: xf.rotationDeg ?? 0,
+        origWidth: xf.width ?? Math.max(100, bounds.width),
+        origHeight: xf.height ?? Math.max(40, bounds.height),
         centerClientX,
         centerClientY,
         baseAabb,
+        pageRectLeft: rect?.left ?? 0,
+        pageRectTop: rect?.top ?? 0,
       }
     },
     [editingBlockId, setSelected, beginBlockTransform, pageZoom],
@@ -284,6 +343,17 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
       const rawDx = (e.clientX - drag.current.startX) / pageZoom
       const rawDy = (e.clientY - drag.current.startY) / pageZoom
       const mode = drag.current.mode
+      if (mode === 'marquee') {
+        const x1 = (e.clientX - drag.current.pageRectLeft) / pageZoom
+        const y1 = (e.clientY - drag.current.pageRectTop) / pageZoom
+        setMarquee({
+          x0: drag.current.origX,
+          y0: drag.current.origY,
+          x1,
+          y1,
+        })
+        return
+      }
       if (mode === 'move') {
         const snapped = snapTransform({
           dx: rawDx,
@@ -304,8 +374,30 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
           e.clientY - drag.current.centerClientY,
           e.clientX - drag.current.centerClientX,
         )
-        const deltaDeg = ((a1 - a0) * 180) / Math.PI
+        let deltaDeg = ((a1 - a0) * 180) / Math.PI
+        let next = drag.current.origRotation + deltaDeg
+        if (e.shiftKey) {
+          next = Math.round(next / 15) * 15
+          deltaDeg = next - drag.current.origRotation
+        }
+        setLiveAngle(next)
         applyTransformDeltaToSelection({ dRotation: deltaDeg })
+      } else if (mode === 'resize-e') {
+        applyTransformDeltaToSelection({ dWidth: rawDx / Math.max(0.01, drag.current.origScale) })
+      } else if (mode === 'resize-w') {
+        const dW = -rawDx / Math.max(0.01, drag.current.origScale)
+        applyTransformDeltaToSelection({
+          dWidth: dW,
+          dx: rawDx,
+        })
+      } else if (mode === 'resize-s') {
+        applyTransformDeltaToSelection({ dHeight: rawDy / Math.max(0.01, drag.current.origScale) })
+      } else if (mode === 'resize-n') {
+        const dH = -rawDy / Math.max(0.01, drag.current.origScale)
+        applyTransformDeltaToSelection({
+          dHeight: dH,
+          dy: rawDy,
+        })
       } else if (mode?.startsWith('scale')) {
         const delta = Math.max(rawDx, rawDy) * 0.004
         applyTransformDeltaToSelection({ dScale: delta })
@@ -323,12 +415,42 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
   const onPointerUp = useCallback(
     (e: React.PointerEvent) => {
       if (!drag.current) return
-      ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
+      const mode = drag.current.mode
+      ;(e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId)
+      if (mode === 'marquee' && marquee) {
+        const left = Math.min(marquee.x0, marquee.x1)
+        const right = Math.max(marquee.x0, marquee.x1)
+        const top = Math.min(marquee.y0, marquee.y1)
+        const bottom = Math.max(marquee.y0, marquee.y1)
+        const state = useEditorStore.getState()
+        const hits = blocksOnPage(state.document)
+          .filter((b) => b.visible !== false && !b.locked)
+          .filter((b) => {
+            const ib =
+              state.inkLayers.find((l) => l.blockId === b.id)?.bounds ??
+              state.blockBoundsMap[b.id]
+            if (!ib) return false
+            const c = inkVisualCenter(b.blockTransform, ib)
+            return c.x >= left && c.x <= right && c.y >= top && c.y <= bottom
+          })
+          .map((b) => b.id)
+        if (hits.length) {
+          for (let i = 0; i < hits.length; i++) {
+            state.selectBlock(hits[i]!, { additive: i > 0 })
+          }
+        } else {
+          state.clearSelection()
+        }
+        setMarquee(null)
+        drag.current = null
+        return
+      }
       drag.current = null
+      setLiveAngle(null)
       commitBlockTransform()
       setActiveSnapLines([])
     },
-    [commitBlockTransform, setActiveSnapLines],
+    [commitBlockTransform, setActiveSnapLines, marquee],
   )
 
   const handleBlockPointerDown = useCallback(
@@ -369,16 +491,116 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
         : doc.text
 
   const showChrome = selected || hover
+  const displayAngle = liveAngle ?? angle
+  const distributeSelected = useEditorStore((s) => s.distributeSelected)
 
   return (
     <div
       className="pointer-events-none absolute left-0 top-0"
       style={{ width: pageWidth, height: pageHeight }}
-      onPointerDown={() => {
-        if (editingBlockId) exitContentEdit()
-        else clearSelection()
-      }}
     >
+      {/* Full-page hit layer for marquee / deselect (keeps chrome pointer-events opt-in). */}
+      <div
+        className="pointer-events-auto absolute inset-0"
+        style={{ zIndex: 0 }}
+        onPointerDown={(e) => {
+          if (editingBlockId) {
+            exitContentEdit()
+            return
+          }
+          const box = (e.currentTarget.parentElement as HTMLElement) ?? e.currentTarget
+          const rect = box.getBoundingClientRect()
+          const x0 = (e.clientX - rect.left) / pageZoom
+          const y0 = (e.clientY - rect.top) / pageZoom
+          clearSelection()
+          drag.current = {
+            mode: 'marquee',
+            startX: e.clientX,
+            startY: e.clientY,
+            origX: x0,
+            origY: y0,
+            origScale: 1,
+            origRotation: 0,
+            origWidth: 0,
+            origHeight: 0,
+            centerClientX: 0,
+            centerClientY: 0,
+            baseAabb: { left: 0, top: 0, right: 0, bottom: 0, cx: 0, cy: 0 },
+            pageRectLeft: rect.left,
+            pageRectTop: rect.top,
+          }
+          setMarquee({ x0, y0, x1: x0, y1: y0 })
+          ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+        }}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+      />
+
+      <div className="pointer-events-none absolute inset-0" style={{ zIndex: 1 }}>
+      <FloatingFormatBar />
+
+      {/* Empty image-signature drop zones (dashed frames). */}
+      {pageBlocks
+        .filter((b) => b.visible !== false && isEmptyImageSignatureSlot(b))
+        .map((b) => {
+          const ib = boundsFor(b.id)
+          if (!ib) return null
+          return (
+            <div
+              key={`drop-${b.id}`}
+              className="pointer-events-auto absolute flex cursor-pointer flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed border-stone-400/80 bg-white/70 text-center shadow-sm backdrop-blur-[1px]"
+              style={{
+                left: ib.x,
+                top: ib.y,
+                width: Math.max(80, ib.width),
+                height: Math.max(48, ib.height),
+                transform: groupTransformCss(b.blockTransform, ib),
+                transformOrigin: '0 0',
+              }}
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                selectBlock(b.id)
+              }}
+              onClick={(e) => {
+                e.stopPropagation()
+                selectBlock(b.id)
+                void pickSignatureImageFile().then((loaded) => {
+                  if (loaded) updateSignatureBlock(b.id, loaded)
+                })
+              }}
+              onDragOver={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                e.dataTransfer.dropEffect = 'copy'
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                const file = e.dataTransfer.files?.[0]
+                if (!file) return
+                void applySignatureImageFile(file, (loaded) => updateSignatureBlock(b.id, loaded))
+              }}
+              role="button"
+              aria-label="Drop or click to upload signature image"
+            >
+              <span className="px-2 text-[10px] font-medium text-stone-600">Drop image</span>
+              <span className="px-2 text-[9px] text-stone-400">or click to upload</span>
+            </div>
+          )
+        })}
+
+      {marquee && (
+        <div
+          className="pointer-events-none absolute border border-sky-500/80 bg-sky-400/10"
+          style={{
+            left: Math.min(marquee.x0, marquee.x1),
+            top: Math.min(marquee.y0, marquee.y1),
+            width: Math.abs(marquee.x1 - marquee.x0),
+            height: Math.abs(marquee.y1 - marquee.y0),
+          }}
+        />
+      )}
+
       {/* Hit targets for every visible block (select / multi-select / double-click edit). */}
       {[...pageBlocks]
         .filter((b) => b.visible !== false)
@@ -496,12 +718,11 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
         >
           {showChrome && (
             <>
+              {multi && (
               <div
-                className="pointer-events-auto absolute left-1/2 top-0 z-10 flex -translate-x-1/2 -translate-y-11 items-center gap-1 rounded-md border border-stone-300 bg-[#f7f3ea] px-1.5 py-1 shadow-sm"
+                className="pointer-events-auto absolute left-1/2 top-0 z-10 flex -translate-x-1/2 -translate-y-[5.5rem] items-center gap-1 rounded-md border border-stone-300 bg-[#f7f3ea] px-1.5 py-1 shadow-sm"
                 onPointerDown={(e) => e.stopPropagation()}
               >
-                {multi ? (
-                  <>
                     <span className="px-1 text-[10px] text-stone-600">
                       {selectedBlockIds.length} selected
                     </span>
@@ -510,7 +731,56 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
                       className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
                       onClick={() => alignSelected('left')}
                     >
-                      Align
+                      Align L
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
+                      onClick={() => alignSelected('center')}
+                    >
+                      Align C
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
+                      onClick={() => alignSelected('right')}
+                    >
+                      Align R
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
+                      onClick={() => alignSelected('top')}
+                    >
+                      Align T
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
+                      onClick={() => alignSelected('middle')}
+                    >
+                      Align M
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
+                      onClick={() => alignSelected('bottom')}
+                    >
+                      Align B
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
+                      onClick={() => distributeSelected('horizontal')}
+                    >
+                      Dist H
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
+                      onClick={() => distributeSelected('vertical')}
+                    >
+                      Dist V
                     </button>
                     {canGroup && (
                       <button
@@ -544,60 +814,8 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
                     >
                       Delete
                     </button>
-                  </>
-                ) : (
-                  <>
-                    <span className="px-1 text-[10px] tabular-nums text-stone-600">
-                      {Math.round(block.scale * 100)}%
-                    </span>
-                    <span className="px-1 text-[10px] tabular-nums text-stone-600">
-                      {angle.toFixed(0)}°
-                    </span>
-                    <input
-                      type="color"
-                      value={(layout.inkColor as string) || '#1c1917'}
-                      onChange={(e) => setLayout({ inkColor: color(e.target.value) })}
-                      className="h-5 w-5 cursor-pointer rounded border border-stone-300"
-                      title="Ink color"
-                    />
-                    <button
-                      type="button"
-                      className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
-                      onClick={() => duplicateSelected()}
-                    >
-                      Duplicate
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
-                      onClick={() => copySelected()}
-                    >
-                      Copy
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
-                      onClick={() => pasteBlocks()}
-                    >
-                      Paste
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
-                      onClick={() => copyStyle()}
-                    >
-                      Copy Style
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded px-1 text-[10px] text-stone-700 hover:bg-stone-200"
-                      onClick={() => pasteStyle()}
-                    >
-                      Paste Style
-                    </button>
-                  </>
-                )}
               </div>
+              )}
               <span
                 className="absolute left-1/2 top-0 flex -translate-x-1/2 -translate-y-7 flex-col items-center"
                 style={{ cursor: 'grab' }}
@@ -605,9 +823,17 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
                 aria-label="Rotate writing angle"
+                title="Rotate (Shift = 15°)"
               >
                 <span className="mb-0.5 h-4 w-px bg-stone-700" />
-                <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-stone-700 bg-white shadow-sm" />
+                <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-stone-700 bg-white text-[8px] shadow-sm">
+                  ↻
+                </span>
+                {liveAngle != null && (
+                  <span className="mt-0.5 rounded bg-stone-800 px-1 text-[9px] text-white">
+                    {liveAngle.toFixed(0)}°
+                  </span>
+                )}
               </span>
               {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => {
                 const pos =
@@ -621,16 +847,35 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
                 return (
                   <span
                     key={corner}
-                    className="absolute h-2 w-2 rounded-full border border-stone-700 bg-white shadow-sm"
+                    className="absolute h-2.5 w-2.5 rounded-sm border border-stone-700 bg-white shadow-sm"
                     style={{ ...pos, cursor: `${corner}-resize` }}
                     onPointerDown={(e) =>
                       onPointerDown(`scale-${corner}` as DragMode, e, doc.activeBlockId)
                     }
                     onPointerMove={onPointerMove}
                     onPointerUp={onPointerUp}
+                    aria-label={`Scale ${corner}`}
                   />
                 )
               })}
+              {(
+                [
+                  ['resize-n', { left: '50%', top: -4, marginLeft: -4, cursor: 'ns-resize' }],
+                  ['resize-s', { left: '50%', bottom: -4, marginLeft: -4, cursor: 'ns-resize' }],
+                  ['resize-w', { left: -4, top: '50%', marginTop: -4, cursor: 'ew-resize' }],
+                  ['resize-e', { right: -4, top: '50%', marginTop: -4, cursor: 'ew-resize' }],
+                ] as const
+              ).map(([mode, style]) => (
+                <span
+                  key={mode}
+                  className="absolute h-2 w-2 rounded-full border border-stone-700 bg-white shadow-sm"
+                  style={style as React.CSSProperties}
+                  onPointerDown={(e) => onPointerDown(mode, e, doc.activeBlockId)}
+                  onPointerMove={onPointerMove}
+                  onPointerUp={onPointerUp}
+                  aria-label={mode}
+                />
+              ))}
             </>
           )}
         </div>
@@ -639,16 +884,31 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
       {editingBlock && editingBounds && (
         <textarea
           autoFocus
-          dir={doc.textDirection === 'ltr' ? 'ltr' : 'rtl'}
-          className="pointer-events-auto absolute z-20 resize-none rounded border border-stone-700 bg-[#f7f3ea]/95 p-2 text-sm text-stone-900 shadow-md outline-none"
+          dir={
+            (editingBlock.style?.textDirection ?? doc.textDirection) === 'ltr' ? 'ltr' : 'rtl'
+          }
+          className="pointer-events-auto absolute z-20 resize-none border border-sky-600/60 bg-transparent p-1 text-stone-900 outline-none caret-sky-700"
           style={{
             left: editingBounds.x,
             top: editingBounds.y,
-            width: Math.max(120, editingBounds.width),
-            height: Math.max(40, editingBounds.height),
+            width: Math.max(
+              100,
+              editingBlock.blockTransform.width ?? editingBounds.width,
+            ),
+            height: Math.max(
+              40,
+              editingBlock.blockTransform.height ?? editingBounds.height,
+            ),
             transform: groupTransformCss(editingBlock.blockTransform, editingBounds),
             transformOrigin: '0 0',
-            fontFamily: 'inherit',
+            fontFamily: '"Noto Naskh Arabic", "Amiri", "Scheherazade New", serif',
+            fontSize: Math.max(
+              12,
+              (Number(editingBlock.style?.fontSize) || 18) *
+                (editingBlock.blockTransform.scale || 1),
+            ),
+            lineHeight: String(editingBlock.style?.lineSpacing ?? 1.6),
+            letterSpacing: `${Number(editingBlock.style?.letterSpacing) || 0}pt`,
           }}
           value={editingText ?? ''}
           onPointerDown={(e) => e.stopPropagation()}
@@ -668,6 +928,10 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
               e.preventDefault()
               exitContentEdit()
             }
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              e.preventDefault()
+              exitContentEdit()
+            }
           }}
           aria-label="Edit block content"
         />
@@ -676,6 +940,7 @@ export function VisualEditorOverlay({ pageZoom, pageWidth, pageHeight }: Props) 
       {menu && (
         <BlockContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />
       )}
+      </div>
     </div>
   )
 }

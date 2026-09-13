@@ -2,7 +2,7 @@
 
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { Label, Separator } from '@/components/ui/label'
-import { Slider } from '@/components/ui/slider'
+import { ControlSlider } from '@/components/shell/ControlSlider'
 import { getPenPreset } from '@/lib/pens/registry'
 import { color, opacity, pt } from '@/lib/units'
 import { PageSizeControls } from '@/components/shell/PageSizeControls'
@@ -27,7 +27,7 @@ export function Controls() {
       </div>
 
       <Separator />
-      <Control
+      <ControlSlider
         label="Font size"
         value={layout.fontSize as number}
         min={10}
@@ -35,7 +35,7 @@ export function Controls() {
         step={1}
         onChange={(v) => setLayout({ fontSize: pt(v) })}
       />
-      <Control
+      <ControlSlider
         label="Letter spacing"
         value={layout.letterSpacing as number}
         min={-2}
@@ -43,7 +43,7 @@ export function Controls() {
         step={0.1}
         onChange={(v) => setLayout({ letterSpacing: pt(v) })}
       />
-      <Control
+      <ControlSlider
         label="Line spacing"
         value={layout.lineSpacing}
         min={1}
@@ -51,7 +51,7 @@ export function Controls() {
         step={0.05}
         onChange={(v) => setLayout({ lineSpacing: v })}
       />
-      <Control
+      <ControlSlider
         label="Margins"
         value={layout.margins.top as number}
         min={24}
@@ -63,7 +63,7 @@ export function Controls() {
           })
         }
       />
-      <Control
+      <ControlSlider
         label="Writing angle"
         value={block.rotationDeg}
         min={-45}
@@ -71,7 +71,7 @@ export function Controls() {
         step={0.5}
         onChange={(v) => setBlockTransform({ rotationDeg: v })}
       />
-      <Control
+      <ControlSlider
         label="Opacity"
         value={layout.opacity as number}
         min={0.3}
@@ -79,7 +79,7 @@ export function Controls() {
         step={0.01}
         onChange={(v) => setLayout({ opacity: opacity(v) })}
       />
-      <Control
+      <ControlSlider
         label="Randomness"
         value={layout.randomness}
         min={0}
@@ -87,7 +87,7 @@ export function Controls() {
         step={0.01}
         onChange={(v) => setLayout({ randomness: v })}
       />
-      <Control
+      <ControlSlider
         label="Pen pressure"
         value={layout.penPressure}
         min={0}
@@ -95,7 +95,7 @@ export function Controls() {
         step={0.01}
         onChange={(v) => setLayout({ penPressure: v })}
       />
-      <Control
+      <ControlSlider
         label="Seed"
         value={layout.seed}
         min={1}
@@ -117,7 +117,7 @@ export function Controls() {
       <Separator />
       <Label>Pen effects ({pen.label})</Label>
       {pen.effects.map((fx) => (
-        <Control
+        <ControlSlider
           key={fx.type}
           label={fx.type}
           value={overrides[fx.type] ?? fx.amount}
@@ -127,38 +127,6 @@ export function Controls() {
           onChange={(v) => setPenOverride(fx.type, v)}
         />
       ))}
-    </div>
-  )
-}
-
-function Control({
-  label,
-  value,
-  min,
-  max,
-  step,
-  onChange,
-}: {
-  label: string
-  value: number
-  min: number
-  max: number
-  step: number
-  onChange: (v: number) => void
-}) {
-  return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <Label>{label}</Label>
-        <span className="text-xs tabular-nums text-stone-500">{value.toFixed(2)}</span>
-      </div>
-      <Slider
-        value={[value]}
-        min={min}
-        max={max}
-        step={step}
-        onValueChange={(v) => onChange(v[0] ?? value)}
-      />
     </div>
   )
 }

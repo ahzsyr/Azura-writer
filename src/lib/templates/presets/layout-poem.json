@@ -1,0 +1,87 @@
+{
+  "id": "layout-poem",
+  "name": "Poem Layout",
+  "description": "A multiline Arabic poem layout with centered verse lines.",
+  "category": "journal",
+  "tags": ["layout", "poetry"],
+  "thumbnailColor": "#fdf6e3",
+  "book": {
+    "title": "Poem Layout",
+    "pageSize": "A4",
+    "orientation": "portrait",
+    "fontId": "amiri",
+    "penId": "fountain",
+    "paperId": "lined"
+  },
+  "pages": [
+    {
+      "id": "tpl-page-1",
+      "name": "Poem"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "tpl-poem",
+      "type": "text",
+      "role": "poem",
+      "templateSlot": "PoemBox",
+      "pageId": "tpl-page-1",
+      "text": "على قدرِ أهلِ العزمِ تأتي العزائمُ\nوتأتي على قدرِ الكرامِ المكارمُ\nوتعظمُ في عينِ الصغيرِ صغارُها\nوتصغرُ في عينِ العظيمِ العظائمُ",
+      "blockTransform": {
+        "xPt": 72,
+        "yPt": 160,
+        "scale": 1,
+        "rotationDeg": -1,
+        "width": 451.28,
+        "height": 420
+      },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 23,
+        "penId": "fountain",
+        "penParamOverrides": {},
+        "inkColor": "#1a3a6b",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 2,
+        "penPressure": 0.76,
+        "textDirection": "rtl",
+        "alignment": "center",
+        "writingAngleDeg": -1,
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
+      },
+      "writingMotion": {
+        "preset": "natural",
+        "enabled": true,
+        "amount": 0.24,
+        "baselineDrift": 0.08,
+        "rotationVariation": 0.05,
+        "scaleVariation": 0.03,
+        "spacingVariation": 0.07,
+        "pressureVariation": 0.14,
+        "frequency": 1,
+        "seed": 52
+      },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 0
+    }
+  ],
+  "layout": {
+    "fontSize": 23,
+    "letterSpacing": 0,
+    "lineSpacing": 2,
+    "margins": {
+      "top": 72,
+      "right": 72,
+      "bottom": 72,
+      "left": 72
+    }
+  }
+}

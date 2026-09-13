@@ -3,9 +3,6 @@
  * All "normalize" and "clone" utilities live in blocks.ts to avoid circular deps.
  */
 import { color, opacity, pt } from '@/lib/units'
-import { createDefaultWritingMotion } from '@/lib/motion/presets'
-import { effectsFromPen } from '@/lib/effects/docEffects'
-import { getPenPreset } from '@/lib/pens/registry'
 import { createDefaultBookMeta } from './book'
 import { normalizeDocumentPage } from './pages'
 import {
@@ -13,8 +10,10 @@ import {
   cloneMotion,
   cloneStyle,
   createDefaultArabicMarks,
+  createNeutralWritingMotion,
   createTextBlockStyle,
 } from './blocks'
+import { defaultBlockFrameWidth } from './transform'
 import type {
   BlockTransform,
   LayoutSettings,
@@ -26,7 +25,6 @@ import type {
 export function createDefaultDocument(): WriterDocument {
   const pageId = 'page-1'
   const blockId = 'block-1'
-  const pen = getPenPreset('fountain')
   const sample =
     'مرحباً بكم في محاكي الخط اليدوي.\nاكتب نصاً عربياً هنا ليظهر بخط يشبه الكتابة اليدوية.'
   const style = createTextBlockStyle({
@@ -37,9 +35,37 @@ export function createDefaultDocument(): WriterDocument {
     textDirection: 'rtl',
     writingAngleDeg: -2,
   })
-  const writingMotion: WritingMotionConfig = createDefaultWritingMotion()
-  const effects = effectsFromPen(pen)
-  const blockTransform: BlockTransform = { xPt: 0, yPt: 0, scale: 1, rotationDeg: -2 }
+  const writingMotion: WritingMotionConfig = createNeutralWritingMotion()
+  // New documents start without effects — users opt in explicitly.
+  const effects: WriterDocument['effects'] = []
+  const layout: LayoutSettings = {
+    fontSize: pt(18),
+    letterSpacing: pt(0),
+    lineSpacing: 1.6,
+    margins: { top: pt(48), right: pt(48), bottom: pt(48), left: pt(48) },
+    paperPadding: pt(12),
+    rotationDeg: 0,
+    opacity: opacity(1),
+    inkColor: color('#1a3a6b'),
+    arabicMarks: createDefaultArabicMarks(),
+    randomness: 0.35,
+    seed: 42,
+    penPressure: 0.75,
+    writingSpeed: 0.5,
+    alignment: 'start',
+  }
+  const frameWidth = defaultBlockFrameWidth({
+    pageSize: 'A4',
+    orientation: 'portrait',
+    margins: layout.margins,
+  })
+  const blockTransform: BlockTransform = {
+    xPt: layout.margins.left as number,
+    yPt: layout.margins.top as number,
+    scale: 1,
+    rotationDeg: -2,
+    width: frameWidth,
+  }
   const book = createDefaultBookMeta({
     title: 'Untitled',
     author: 'Writer',
@@ -55,6 +81,7 @@ export function createDefaultDocument(): WriterDocument {
   const block: WriterTextBlock = {
     id: blockId,
     type: 'text',
+    role: 'paragraph',
     text: sample,
     pageId,
     blockTransform: { ...blockTransform },
@@ -65,21 +92,6 @@ export function createDefaultDocument(): WriterDocument {
     visible: true,
     zIndex: 0,
     writer: book.defaults.writerName,
-  }
-  const layout: LayoutSettings = {
-    fontSize: pt(18),
-    letterSpacing: pt(0),
-    lineSpacing: 1.6,
-    margins: { top: pt(48), right: pt(48), bottom: pt(48), left: pt(48) },
-    paperPadding: pt(12),
-    rotationDeg: 0,
-    opacity: opacity(1),
-    inkColor: color('#1a3a6b'),
-    arabicMarks: createDefaultArabicMarks(),
-    randomness: 0.35,
-    seed: 42,
-    penPressure: 0.75,
-    writingSpeed: 0.5,
   }
   return {
     docName: 'Untitled.wrdoc',

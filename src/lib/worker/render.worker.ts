@@ -26,6 +26,7 @@ import { buildDocumentScene, type BlockSceneFragment } from '@/lib/rendering/Ren
 import { getDefaultRenderer } from '@/lib/rendering/SvgRenderer'
 import { createCacheHub } from '@/lib/cache'
 import { createFontRegistry } from '@/lib/fonts/FontLoader'
+import type { FontAsset } from '@/lib/fonts/fontFileMeta'
 import { preloadHarfBuzz } from '@/lib/typography/HarfBuzz'
 
 // ---------------------------------------------------------------------------
@@ -35,6 +36,7 @@ import { preloadHarfBuzz } from '@/lib/typography/HarfBuzz'
 export type WorkerRequest =
   | { type: 'buildScene'; doc: WriterDocument; params: RenderParams; requestId: string }
   | { type: 'render'; scene: DocumentScene; doc?: WriterDocument; requestId: string }
+  | { type: 'REGISTER_FONT_FACE'; font: FontAsset }
   | { type: 'invalidate' }
 
 export type WorkerResponse =
@@ -63,6 +65,12 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   if (msg.type === 'invalidate') {
     sharedCache.clearAll()
     blockFragments.clear()
+    return
+  }
+
+  if (msg.type === 'REGISTER_FONT_FACE') {
+    // Protocol stub for future off-thread FontFace registration.
+    // The current renderer still loads fonts through FontRegistry by id/url.
     return
   }
 

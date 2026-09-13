@@ -24,6 +24,7 @@ import type {
   DateFormat,
   PageGuidesOverrides,
   SignaturePresetId,
+  TextBlockRole,
   WriterHandProfile,
 } from '@/lib/document'
 import type {
@@ -77,7 +78,7 @@ export type NavSection =
   | 'project'
   | 'templates'
 
-export type SelectionTarget = 'block' | 'paper' | 'effect'
+export type SelectionTarget = 'block' | 'paper' | 'page' | 'effect'
 export type ApplyTarget = 'selected' | 'all'
 export type EffectsApplyMode = 'replace' | 'merge'
 
@@ -113,6 +114,8 @@ export type DocumentSlice = {
   setTextDirection: (dir: 'rtl' | 'ltr') => void
   setFontId: (fontId: string) => void
   setPenId: (penId: string) => void
+  applyPenEffects: () => void
+  applyCalligraphyPack: (id: import('@/lib/styles/calligraphyPacks').CalligraphyPackId) => void
   setPaperId: (paperId: string) => void
   setLayout: (partial: Partial<WriterDocument['layout']>) => void
   beginBlockTransform: () => void
@@ -122,6 +125,8 @@ export type DocumentSlice = {
     dy?: number
     dScale?: number
     dRotation?: number
+    dWidth?: number
+    dHeight?: number
     absolute?: Partial<BlockTransform>
   }) => void
   commitBlockTransform: () => void
@@ -143,13 +148,19 @@ export type DocumentSlice = {
   duplicateActivePage: () => void
   movePageUp: (pageId: string) => void
   movePageDown: (pageId: string) => void
+  reorderPages: (orderedIds: string[]) => void
   renamePage: (pageId: string, name: string) => void
   setPageLocked: (pageId: string, locked: boolean) => void
   setPageVisible: (pageId: string, visible: boolean) => void
   copySelectedBlocksToPage: (targetPageId: string) => void
   setActivePage: (pageId: string) => void
   addBlock: () => void
-  addSignatureBlock: (text?: string, preset?: SignaturePresetId) => void
+  addSignatureBlock: (
+    text?: string,
+    preset?: SignaturePresetId,
+    opts?: { mode?: 'text' | 'image' },
+  ) => void
+  setTextRole: (role: TextBlockRole) => void
   addDateBlock: (opts?: { date?: string; format?: DateFormat; dateSource?: 'fixed' | 'today' }) => void
   addWriterBlock: (writerName?: string) => void
   removeBlock: (blockId: string) => void
@@ -219,6 +230,8 @@ export type DocumentSlice = {
   saveCustomStyle: (name: string) => void
   loadCustomStyle: (id: string) => void
   replaceDocument: (doc: WriterDocument) => void
+  resetBlockToTemplateOrigin: (blockId: string, mode: 'position' | 'style' | 'all') => void
+  resetSelectedBlocksToTemplateOrigin: (mode: 'position' | 'style' | 'all') => void
   reorderBlocksOnPage: (orderedIds: string[]) => void
   reorderTextBoxes: (orderedIds: string[]) => void
 }
@@ -269,6 +282,15 @@ export type SessionSlice = {
   guidePrefs: GuidePrefs
   activeSnapLines: GuideLine[]
   canvasFullscreen: boolean
+  workspaceLayout: import('@/lib/workspace/layout').WorkspaceLayoutId
+  toolsOpen: boolean
+  leftDockOpen: boolean
+  rightDockOpen: boolean
+  activeTool: import('@/lib/workspace/layout').WorkspaceToolId
+  lastNonPresentLayout: import('@/lib/workspace/layout').WorkspaceLayoutId
+  layoutSuggestion: import('@/lib/workspace/layout').WorkspaceLayoutId | null
+  autoSuggestLayouts: boolean
+  calligraphyAdvanced: boolean
   lastRenderMs: number
   glyphCount: number
   syncSelectedStyle: boolean
@@ -302,6 +324,14 @@ export type SessionSlice = {
   setSafeAreaConfig: (config: SafeAreaConfig) => void
   setActiveSnapLines: (lines: GuideLine[]) => void
   setCanvasFullscreen: (v: boolean) => void
+  setWorkspaceLayout: (layout: import('@/lib/workspace/layout').WorkspaceLayoutId) => void
+  setToolsOpen: (v: boolean) => void
+  setLeftDockOpen: (v: boolean) => void
+  setRightDockOpen: (v: boolean) => void
+  setActiveTool: (tool: import('@/lib/workspace/layout').WorkspaceToolId) => void
+  setLayoutSuggestion: (layout: import('@/lib/workspace/layout').WorkspaceLayoutId | null) => void
+  setAutoSuggestLayouts: (v: boolean) => void
+  setCalligraphyAdvanced: (v: boolean) => void
   setDiagnosticsView: (glyphCount: number, lastRenderMs: number) => void
   setSyncSelectedStyle: (v: boolean) => void
   copyStyle: () => void

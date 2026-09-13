@@ -49,8 +49,9 @@ export async function exportWritingAnimationWebM(
 ): Promise<Blob> {
   throwIfAborted(options.signal)
 
-  const preparedExport = await prepareAnimationExport(ctx, scene, options)
-  const { prepared, totalFrames, fps } = preparedExport
+  const preparedExport = await prepareAnimationExport(ctx, scene, options, ctx.settings.quality)
+  const { prepared, totalFrames, fps: _fps } = preparedExport
+  void _fps
   const mimeType = pickWebmMime()
 
   let recorder: MediaRecorder | null = null
@@ -67,7 +68,10 @@ export async function exportWritingAnimationWebM(
       prepared.ctx2d.clearRect(0, 0, prepared.width, prepared.height)
     }
 
-    const stream = prepared.canvas.captureStream(fps)
+    const stream = prepared.canvas.captureStream(0)
+    const track = stream.getVideoTracks()[0] as
+      | (MediaStreamTrack & { requestFrame?: () => void })
+      | undefined
     recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 })
     recorder.ondataavailable = (e) => {
       if (e.data.size) chunks.push(e.data)
@@ -84,10 +88,13 @@ export async function exportWritingAnimationWebM(
 
     recorder.start(100)
 
+    // Paint as fast as the pipeline allows; requestFrame (when available) pushes
+    // each canvas paint into the recording without wall-clock 1/fps sleeps.
     await forEachAnimationFrame(preparedExport, options, async () => {
-      // Pace near real-time so captureStream samples each painted frame
+      if (typeof track?.requestFrame === 'function') {
+        track.requestFrame()
+      }
       await yieldToUi()
-      await new Promise<void>((r) => setTimeout(r, Math.max(1, Math.floor(1000 / fps) - 1)))
     })
 
     // Ensure progress reaches 1 after last frame (forEach already reports per frame)

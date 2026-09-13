@@ -47,6 +47,8 @@ export function handleEditorShortcut(
     return false
   }
 
+  if (s.editingBlockId) return false
+
   // ⌘S / ⌘⇧S work even from inputs (doc-name field, etc.)
   if (mod && lower === 's') {
     e.preventDefault()
@@ -64,10 +66,61 @@ export function handleEditorShortcut(
 
   if (opts.isTyping) return false
 
+  const switchPage = (delta: -1 | 1) => {
+    const pages = s.document.pages
+    const index = pages.findIndex((p) => p.id === s.document.activePageId)
+    const next = pages[index + delta]
+    if (!next) return false
+    s.setActivePage(next.id)
+    return true
+  }
+
   if (lower === 'f' && !mod && !e.altKey) {
     e.preventDefault()
-    s.setCanvasFullscreen(!s.canvasFullscreen)
+    if (s.workspaceLayout === 'present') {
+      s.setWorkspaceLayout(s.lastNonPresentLayout === 'present' ? 'compose' : s.lastNonPresentLayout)
+    } else {
+      s.setWorkspaceLayout('present')
+    }
     return true
+  }
+  // Quick add tools (canvas-focused, not while typing)
+  if (!mod && !e.altKey && lower === 't') {
+    e.preventDefault()
+    s.addBlock()
+    s.setActiveTool('text')
+    return true
+  }
+  if (!mod && !e.altKey && lower === 's') {
+    e.preventDefault()
+    s.addSignatureBlock('Signature', 'simple', { mode: 'text' })
+    s.setActiveTool('signature')
+    return true
+  }
+  if (!mod && !e.altKey && lower === 'd') {
+    e.preventDefault()
+    s.addDateBlock()
+    s.setActiveTool('date')
+    return true
+  }
+  if (!mod && !e.altKey && lower === 'v') {
+    e.preventDefault()
+    s.setActiveTool('select')
+    return true
+  }
+  if (!mod && !e.altKey && key === ' ') {
+    e.preventDefault()
+    const playing = s.animation.playing
+    s.setAnimation({ playing: !playing, progress: playing ? 1 : 0 })
+    return true
+  }
+  if (mod && key === 'PageUp') {
+    e.preventDefault()
+    return switchPage(-1)
+  }
+  if (mod && key === 'PageDown') {
+    e.preventDefault()
+    return switchPage(1)
   }
 
   if (mod && lower === 'z' && !e.shiftKey) {
@@ -169,6 +222,14 @@ export function handleEditorShortcut(
     e.preventDefault()
     s.setShowShortcutsHelp(!s.showShortcutsHelp)
     return true
+  }
+  if (!mod && e.altKey && !e.shiftKey && key === 'ArrowUp') {
+    e.preventDefault()
+    return switchPage(-1)
+  }
+  if (!mod && e.altKey && !e.shiftKey && key === 'ArrowDown') {
+    e.preventDefault()
+    return switchPage(1)
   }
   const step = e.altKey ? 0.5 : e.shiftKey ? 10 : 1
   if (key === 'ArrowLeft') {

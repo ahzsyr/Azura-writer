@@ -1,0 +1,194 @@
+{
+  "id": "layout-letter-close",
+  "name": "Letter Closing",
+  "description": "A formal letter body with date and typed signature closing.",
+  "category": "letter",
+  "tags": ["layout", "formal-close"],
+  "thumbnailColor": "#eef3fa",
+  "book": {
+    "title": "Letter Closing",
+    "pageSize": "A4",
+    "orientation": "portrait",
+    "fontId": "amiri",
+    "penId": "fountain",
+    "paperId": "lined"
+  },
+  "pages": [
+    {
+      "id": "tpl-page-1",
+      "name": "Letter"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "tpl-body",
+      "type": "text",
+      "role": "paragraph",
+      "templateSlot": "BodyBox",
+      "pageId": "tpl-page-1",
+      "text": "السلام عليكم ورحمة الله وبركاته،\n\nأكتب إليكم هذه الرسالة لأعبّر عن خالص التقدير والاحترام. يمكن تعديل هذا النص بما يناسب سياق الخطاب ومضمونه.",
+      "blockTransform": {
+        "xPt": 56,
+        "yPt": 120,
+        "scale": 1,
+        "rotationDeg": -2,
+        "width": 483.28,
+        "height": 440
+      },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 18,
+        "penId": "fountain",
+        "penParamOverrides": {},
+        "inkColor": "#1a3a6b",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.7,
+        "penPressure": 0.74,
+        "textDirection": "rtl",
+        "alignment": "start",
+        "writingAngleDeg": -1,
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
+      },
+      "writingMotion": {
+        "preset": "natural",
+        "enabled": true,
+        "amount": 0.24,
+        "baselineDrift": 0.1,
+        "rotationVariation": 0.07,
+        "scaleVariation": 0.03,
+        "spacingVariation": 0.08,
+        "pressureVariation": 0.16,
+        "frequency": 1.2,
+        "seed": 43
+      },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 0
+    },
+    {
+      "id": "tpl-date",
+      "type": "date",
+      "templateSlot": "DateBox",
+      "pageId": "tpl-page-1",
+      "date": "2026-01-01",
+      "format": "D MMMM YYYY",
+      "dateSource": "today",
+      "blockTransform": {
+        "xPt": 56,
+        "yPt": 650,
+        "scale": 0.95,
+        "rotationDeg": -1,
+        "width": 160
+      },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 14,
+        "penId": "gel",
+        "penParamOverrides": {},
+        "inkColor": "#6b7280",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.4,
+        "penPressure": 0.62,
+        "textDirection": "rtl",
+        "alignment": "start",
+        "writingAngleDeg": -1,
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
+      },
+      "writingMotion": {
+        "preset": "neat",
+        "enabled": true,
+        "amount": 0.1,
+        "baselineDrift": 0.03,
+        "rotationVariation": 0.03,
+        "scaleVariation": 0.01,
+        "spacingVariation": 0.03,
+        "pressureVariation": 0.08,
+        "frequency": 0.9,
+        "seed": 18
+      },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 1
+    },
+    {
+      "id": "tpl-signature",
+      "type": "signature",
+      "templateSlot": "SignatureText",
+      "pageId": "tpl-page-1",
+      "text": "التوقيع",
+      "imageUrl": null,
+      "imageMime": null,
+      "imageNaturalWidth": null,
+      "imageNaturalHeight": null,
+      "imageWidthPt": 160,
+      "blockTransform": {
+        "xPt": 360,
+        "yPt": 680,
+        "scale": 1,
+        "rotationDeg": -4,
+        "width": 180
+      },
+      "style": {
+        "fontId": "aref-ruqaa",
+        "fontSize": 30,
+        "penId": "calligraphy",
+        "penParamOverrides": {},
+        "inkColor": "#1f2937",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.5,
+        "penPressure": 0.82,
+        "textDirection": "rtl",
+        "alignment": "center",
+        "writingAngleDeg": -3,
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
+      },
+      "writingMotion": {
+        "preset": "calligraphic",
+        "enabled": true,
+        "amount": 0.32,
+        "baselineDrift": 0.08,
+        "rotationVariation": 0.06,
+        "scaleVariation": 0.03,
+        "spacingVariation": 0.06,
+        "pressureVariation": 0.18,
+        "frequency": 1,
+        "seed": 66
+      },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 2
+    }
+  ],
+  "layout": {
+    "fontSize": 18,
+    "letterSpacing": 0,
+    "lineSpacing": 1.7,
+    "margins": {
+      "top": 56,
+      "right": 56,
+      "bottom": 56,
+      "left": 56
+    }
+  }
+}

@@ -1,4 +1,5 @@
 export type WritingAnimationExportOptions = {
+  /** Frames per second, accepted range 1–60. */
   fps: number
   /** Optional hard cap in ms; otherwise derived from reveal schedule. */
   durationMs?: number
@@ -23,6 +24,10 @@ export type WritingAnimationExportOptions = {
   acceleration?: number
   /** Natural speed variation (0 = none). Default 0.15. */
   naturalVariation?: number
+  /** Hold full page with no reveal before writing (ms). Export default 1000. */
+  pauseBeforeMs?: number
+  /** Hold completed frame after writing (ms). Export default 1000. */
+  pauseAfterMs?: number
   /** v1: writing reveal only */
   revealMode: 'writing'
   width: number

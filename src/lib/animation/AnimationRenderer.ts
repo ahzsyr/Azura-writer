@@ -1,6 +1,7 @@
 import type { WritingAnimationExportOptions } from '@/lib/animation/types'
 import {
   applyReveal,
+  applyIntroOutroPauses,
   buildRevealSchedule,
   collectGlyphs,
   glyphRevealMeta,
@@ -32,6 +33,9 @@ export type PreparedAnimation = {
   canvas: HTMLCanvasElement
   ctx2d: CanvasRenderingContext2D
   serializer: XMLSerializer
+  /** Cache last rasterized SVG when reveal progress is unchanged (F-04). */
+  lastRevealKey?: number
+  lastSvgImage?: HTMLImageElement | null
 }
 
 function throwIfAborted(signal?: AbortSignal) {
@@ -81,9 +85,16 @@ export const animationRenderer: AnimationRenderer = {
       acceleration: options.acceleration ?? 0,
       naturalVariation: options.naturalVariation ?? 0.15,
     })
-    // Fixed duration: compress so the write still finishes (hold if longer).
+    const pauseBeforeMs = Math.max(0, options.pauseBeforeMs ?? 0)
+    const pauseAfterMs = Math.max(0, options.pauseAfterMs ?? 0)
+    // Fixed duration: compress writing window only; intro/outro stay fixed.
     if (options.durationMs != null && options.durationMs > 0) {
-      schedule = scaleRevealSchedule(schedule, options.durationMs)
+      const writingTarget = Math.max(1, options.durationMs - pauseBeforeMs - pauseAfterMs)
+      schedule = scaleRevealSchedule(schedule, writingTarget)
+      schedule = applyIntroOutroPauses(schedule, pauseBeforeMs, pauseAfterMs)
+      schedule = { ...schedule, durationMs: options.durationMs }
+    } else {
+      schedule = applyIntroOutroPauses(schedule, pauseBeforeMs, pauseAfterMs)
     }
     const durationMs = Math.max(
       schedule.durationMs,
@@ -131,19 +142,28 @@ export const animationRenderer: AnimationRenderer = {
       canvas,
       ctx2d,
       serializer: new XMLSerializer(),
+      lastRevealKey: undefined,
+      lastSvgImage: null,
     }
   },
 
   async renderFrame(prepared, timeMs, signal) {
     throwIfAborted(signal)
     const count = revealedCountAtTime(prepared.schedule, timeMs)
+    // Quantize soft-fade progress so identical frames skip SVG re-decode.
+    const revealKey = Math.round(count * 20)
     applyReveal(prepared.glyphs, count, true)
-    const markup = setSvgPixelSize(
-      prepared.serializer.serializeToString(prepared.svg),
-      prepared.width,
-      prepared.height,
-    )
-    const img = await loadSvgAsImage(markup, signal)
+    let img = prepared.lastSvgImage ?? null
+    if (!img || prepared.lastRevealKey !== revealKey) {
+      const markup = setSvgPixelSize(
+        prepared.serializer.serializeToString(prepared.svg),
+        prepared.width,
+        prepared.height,
+      )
+      img = await loadSvgAsImage(markup, signal)
+      prepared.lastRevealKey = revealKey
+      prepared.lastSvgImage = img
+    }
     throwIfAborted(signal)
     const { ctx2d, width, height, background, paperTexture, paperBaseColor } = prepared
     if (background === 'transparent') {
@@ -161,6 +181,7 @@ export const animationRenderer: AnimationRenderer = {
 
   dispose(prepared) {
     applyReveal(prepared.glyphs, Infinity, false)
+    prepared.lastSvgImage = null
     prepared.host.remove()
   },
 }

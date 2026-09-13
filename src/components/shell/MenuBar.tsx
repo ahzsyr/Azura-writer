@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { Button } from '@/components/ui/button'
 import {
@@ -12,16 +12,14 @@ import {
   Square,
   ChevronDown,
 } from 'lucide-react'
-import {
-  parseWriterFile,
-} from '@/lib/document'
-import { autosaveDocumentAsync, listRecentProjects, openWrdocFromDisk, projectRepository, runDiskSave } from '@/lib/persistence'
+import { autosaveDocumentAsync, listRecentProjects, projectRepository, runDiskSave } from '@/lib/persistence'
 import { createRenderContext } from '@/lib/worker/RenderBridge'
 import type { RenderParams } from '@/lib/worker/RenderBridge'
 import { buildDocumentScene } from '@/lib/rendering/RenderingEngine'
 import { downloadBlob, exportScene, type ExportFormat } from '@/lib/export'
 import { ThemeSelector } from '@/components/shell/ThemeSelector'
 import { STYLE_PRESET_LABELS, type StylePresetId } from '@/lib/styles/presets'
+import { openDocumentFromDisk } from '@/components/shell/FileMenu'
 
 const STYLE_CHIPS: Exclude<StylePresetId, 'custom'>[] = [
   'clean',
@@ -138,7 +136,6 @@ export function MenuBar() {
   const selectedBlockIds = useEditorStore((s) => s.selectedBlockIds)
   const setShowShortcutsHelp = useEditorStore((s) => s.setShowShortcutsHelp)
 
-  const openRef = useRef<HTMLInputElement>(null)
   const [activeMenu, setActiveMenu] = useState<ActiveMenu>('none')
   const [format, setFormat] = useState<ExportFormat>('png')
   const [dpi, setDpi] = useState(300)
@@ -153,23 +150,7 @@ export function MenuBar() {
   }
 
   async function handleOpen() {
-    const result = await openWrdocFromDisk()
-    if (result.ok) {
-      try {
-        const parsed = parseWriterFile(result.text)
-        const opened = { ...parsed.document, docName: result.session.suggestedName }
-        replaceDocument(opened)
-        setFileSession(result.session)
-        void autosaveDocumentAsync(opened)
-      } catch (err) {
-        console.error(err)
-        window.alert('Could not open document. Check that it is a valid .wrdoc file.')
-      }
-    } else if (!result.cancelled) {
-      // FSA unavailable — fall back to hidden file input.
-      openRef.current?.click()
-    }
-    // cancelled → do nothing
+    await openDocumentFromDisk()
   }
 
   async function onSave() {
@@ -328,7 +309,11 @@ export function MenuBar() {
         <MenuItem label={showRulers ? 'Hide Rulers' : 'Show Rulers'} onClick={() => { setShowRulers(!showRulers); close() }} />
         <Separator />
         <MenuItem label={`Zoom: ${Math.round(zoom * 100)}%`} onClick={() => { setZoom(1); close() }} />
-        <MenuItem label={canvasFullscreen ? 'Exit Fullscreen' : 'Fullscreen'} shortcut="F" onClick={() => { setCanvasFullscreen(!canvasFullscreen); close() }} />
+        <MenuItem label="Setup layout" onClick={() => { useEditorStore.getState().setWorkspaceLayout('setup'); close() }} />
+        <MenuItem label="Compose layout" onClick={() => { useEditorStore.getState().setWorkspaceLayout('compose'); close() }} />
+        <MenuItem label="Studio layout" onClick={() => { useEditorStore.getState().setWorkspaceLayout('studio'); close() }} />
+        <MenuItem label="Calligraphy layout" onClick={() => { useEditorStore.getState().setWorkspaceLayout('calligraphy'); close() }} />
+        <MenuItem label={canvasFullscreen ? 'Exit Present' : 'Present'} shortcut="F" onClick={() => { setCanvasFullscreen(!canvasFullscreen); close() }} />
       </MenuDrop>
 
       {/* Style presets */}
@@ -388,32 +373,6 @@ export function MenuBar() {
           </Button>
         </div>
       </MenuDrop>
-
-      {/* hidden file input */}
-      <input
-        ref={openRef}
-        type="file"
-        data-azura-file-open
-        accept=".wrdoc,application/json"
-        className="hidden"
-        onChange={async (e) => {
-          const file = e.target.files?.[0]
-          if (!file) return
-          try {
-            const text = await file.text()
-            const parsed = parseWriterFile(text)
-            const opened = { ...parsed.document, docName: file.name }
-            replaceDocument(opened)
-            // No FSA handle from <input> — clear any stale handle so Save picks a new file.
-            setFileSession({ handle: null, suggestedName: file.name })
-            void autosaveDocumentAsync(opened)
-          } catch (err) {
-            console.error(err)
-            window.alert('Could not open document. Check that it is a valid .wrdoc file.')
-          }
-          e.target.value = ''
-        }}
-      />
 
       {/* Doc title */}
       <div className="mx-1 h-4 w-px bg-[var(--border-strong)]" />

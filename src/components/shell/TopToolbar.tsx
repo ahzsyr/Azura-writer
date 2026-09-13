@@ -283,11 +283,23 @@ export function TopToolbar() {
                 type="button"
                 className="block w-full px-3 py-2 text-left text-sm hover:bg-[var(--panel-muted)]"
                 onClick={() => {
-                  addSignatureBlock()
+                  addSignatureBlock('Signature', 'simple', { mode: 'text' })
                   setAddOpen(false)
                 }}
               >
-                Signature
+                Text signature
+              </button>
+              <button
+                type="button"
+                className="block w-full px-3 py-2 text-left text-sm hover:bg-[var(--panel-muted)]"
+                onClick={() => {
+                  void import('@/lib/signature/addImageSignatureWithPicker').then(({ addImageSignatureWithPicker }) =>
+                    addImageSignatureWithPicker(),
+                  )
+                  setAddOpen(false)
+                }}
+              >
+                Image signature
               </button>
               <button
                 type="button"

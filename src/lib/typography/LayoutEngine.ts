@@ -6,6 +6,11 @@ import { resolvePagePt, type Pt } from '@/lib/units'
 import { hashString } from '@/lib/utils'
 import { wordAwareSoftWrap } from '@/lib/typography/wordWrap'
 import { normalizeParagraph, splitIntoScriptRuns } from '@/lib/typography/bidi'
+import {
+  lineOriginX,
+  resolveWrapContentWidth,
+  type TextAlignment,
+} from '@/lib/document/transform'
 
 export type PositionedGlyph = ShapedGlyph & {
   x: number
@@ -88,6 +93,8 @@ export async function runLayoutEngine(ctx: RenderContext): Promise<LayoutResult>
 
   const docDir = doc.textDirection ?? 'rtl'
   const hbReady = !!font.hbFont
+  const alignment: TextAlignment = doc.layout.alignment ?? 'start'
+  const frameWidth = doc.blockTransform?.width ?? null
   const key = hashString(
     JSON.stringify({
       text: doc.text,
@@ -100,6 +107,8 @@ export async function runLayoutEngine(ctx: RenderContext): Promise<LayoutResult>
       orientation: doc.orientation,
       customPage: doc.customPage,
       textDirection: docDir,
+      alignment,
+      frameWidth,
       // Avoid serving an unjoined fallback cache after HarfBuzz becomes available.
       hbReady,
       // Bump when shaping cluster semantics change (e.g. mark cluster level).
@@ -108,6 +117,8 @@ export async function runLayoutEngine(ctx: RenderContext): Promise<LayoutResult>
       wrapAlgo: 'word-aware-v1',
       // Bump when bidi shaping model changes — C2 per-run shaping.
       bidiModel: 'para-level-v1',
+      // v0.2 frame wrap
+      frameWrap: 'v1',
     }),
   )
 
@@ -117,20 +128,19 @@ export async function runLayoutEngine(ctx: RenderContext): Promise<LayoutResult>
     return cached
   }
 
-  const { widthPt } = resolvePagePt(doc)
-  const pageW = widthPt
-
-  const contentWidth =
-    (pageW as number) -
-    (doc.layout.margins.left as number) -
-    (doc.layout.margins.right as number)
+  const contentWidth = resolveWrapContentWidth(doc)
+  // When using an explicit frame width, place lines from x=0 in block-local space
+  // (groupTransform places the ink). Page-margin fallback keeps legacy left margin.
+  const originMarginLeft =
+    typeof frameWidth === 'number' && frameWidth > 0 ? 0 : (doc.layout.margins.left as number)
   const unitsPerEm = font.opentype.unitsPerEm || 1000
   const scale = (doc.layout.fontSize as number) / unitsPerEm
   const letterSpacingScaled = (doc.layout.letterSpacing as number) / scale
 
   const paragraphs = splitParagraphs(doc.text)
   const lines: LayoutLine[] = []
-  let cursorY = doc.layout.margins.top as number
+  let cursorY =
+    typeof frameWidth === 'number' && frameWidth > 0 ? 0 : (doc.layout.margins.top as number)
   const lineHeight = (doc.layout.fontSize as number) * doc.layout.lineSpacing
 
   const hbFont = font.hbFont as
@@ -200,13 +210,13 @@ export async function runLayoutEngine(ctx: RenderContext): Promise<LayoutResult>
       const runWidth =
         lineGlyphs.reduce((w, g) => w + Math.abs(g.xAdvance) + letterSpacingScaled, 0) * scale
 
-      // RTL text is right-aligned; LTR starts at the left margin.
-      // Glyphs are stored in visual LTR order for placement; Write animation
-      // reorders by direction (RTL → right-to-left reveal).
-      let x =
-        dir === 'rtl'
-          ? (doc.layout.margins.left as number) + Math.max(0, contentWidth - runWidth)
-          : (doc.layout.margins.left as number)
+      let x = lineOriginX({
+        alignment,
+        direction: dir,
+        marginLeft: originMarginLeft,
+        contentWidth,
+        runWidth,
+      })
       const y = cursorY + (doc.layout.fontSize as number) * 0.8
 
       for (let gi = 0; gi < lineGlyphs.length; gi++) {

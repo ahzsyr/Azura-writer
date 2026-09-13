@@ -12,14 +12,26 @@
     "penId": "fountain",
     "paperId": "blank"
   },
-  "pages": [{ "id": "tpl-page-1", "name": "Page 1" }],
+  "pages": [
+    {
+      "id": "tpl-page-1",
+      "name": "Page 1"
+    }
+  ],
   "blocks": [
     {
       "id": "tpl-block-1",
       "type": "text",
       "pageId": "tpl-page-1",
       "text": "مرحباً",
-      "blockTransform": { "xPt": 0, "yPt": 0, "scale": 1, "rotationDeg": -2 },
+      "blockTransform": {
+        "xPt": 48,
+        "yPt": 48,
+        "scale": 1,
+        "rotationDeg": -2,
+        "width": 499.28,
+        "height": 666
+      },
       "style": {
         "fontId": "amiri",
         "fontSize": 18,
@@ -33,9 +45,25 @@
         "textDirection": "rtl",
         "alignment": "start",
         "writingAngleDeg": -2,
-        "arabicMarks": { "enabled": false, "color": "#777777", "opacity": 0.6, "inheritEffects": true }
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#777777",
+          "opacity": 0.6,
+          "inheritEffects": true
+        }
       },
-      "writingMotion": { "preset": "natural", "enabled": true, "amount": 0.3, "baselineDrift": 0.2, "rotationVariation": 0.1, "scaleVariation": 0.05, "spacingVariation": 0.1, "pressureVariation": 0.2, "frequency": 1.5, "seed": 42 },
+      "writingMotion": {
+        "preset": "natural",
+        "enabled": true,
+        "amount": 0.3,
+        "baselineDrift": 0.2,
+        "rotationVariation": 0.1,
+        "scaleVariation": 0.05,
+        "spacingVariation": 0.1,
+        "pressureVariation": 0.2,
+        "frequency": 1.5,
+        "seed": 42
+      },
       "effects": [],
       "locked": false,
       "visible": true,
@@ -46,6 +74,11 @@
     "fontSize": 18,
     "letterSpacing": 0,
     "lineSpacing": 1.6,
-    "margins": { "top": 48, "right": 48, "bottom": 48, "left": 48 }
+    "margins": {
+      "top": 48,
+      "right": 48,
+      "bottom": 48,
+      "left": 48
+    }
   }
 }

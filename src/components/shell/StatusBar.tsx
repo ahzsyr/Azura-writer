@@ -24,6 +24,8 @@ export function StatusBar({
   const animation = useEditorStore((s) => s.animation)
   const saveStatus = useEditorStore((s) => s.saveStatus)
   const text = useEditorStore((s) => s.document.text)
+  const pages = useEditorStore((s) => s.document.pages)
+  const activePageId = useEditorStore((s) => s.document.activePageId)
   const [diagOpen, setDiagOpen] = useState(false)
   const [snap, setSnap] = useState<DiagnosticsSnapshot | null>(null)
   // Tick so we re-read HarfBuzz readiness after async WASM load.
@@ -51,6 +53,9 @@ export function StatusBar({
       <span className="tabular-nums">
         {glyphCount} glyphs · {lastRenderMs.toFixed(1)}ms
         {isRendering ? ' · …' : ''}
+      </span>
+      <span className="tabular-nums">
+        Page {Math.max(1, pages.findIndex((p) => p.id === activePageId) + 1)} / {pages.length}
       </span>
       <span
         className="hidden tabular-nums text-stone-400 sm:inline"

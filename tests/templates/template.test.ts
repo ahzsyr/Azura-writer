@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { createDocumentFromTemplate, extractTemplateFromDocument } from '@/lib/document/template'
+import {
+  createDocumentFromTemplate,
+  extractTemplateFromDocument,
+  isBlockModifiedFromOrigin,
+  resetBlockToTemplateOrigin,
+} from '@/lib/document/template'
+import { parseWriterFile, serializeWriterFile, toWriterFile } from '@/lib/document/serialize'
 import type { DocumentTemplate } from '@/lib/document/template'
 import { createDefaultDocument } from '@/lib/document/index'
 import { pt, color } from '@/lib/units'
@@ -22,6 +28,8 @@ const SIMPLE_TEMPLATE: DocumentTemplate = {
     {
       id: 'tpl-block-1',
       type: 'text',
+      role: 'paragraph',
+      templateSlot: 'BodyBox',
       pageId: 'tpl-page-1',
       text: 'Hello from template',
       blockTransform: { xPt: 0, yPt: 0, scale: 1, rotationDeg: 0 },
@@ -80,6 +88,43 @@ describe('createDocumentFromTemplate', () => {
   it('docName is derived from template name', () => {
     const doc = createDocumentFromTemplate(SIMPLE_TEMPLATE)
     expect(doc.docName).toContain('Simple')
+  })
+
+  it('stamps template slot and origin on blocks', () => {
+    const doc = createDocumentFromTemplate(SIMPLE_TEMPLATE)
+    expect(doc.blocks[0].templateSlot).toBe('BodyBox')
+    expect(doc.blocks[0].templateOrigin?.blockTransform).toEqual(doc.blocks[0].blockTransform)
+    expect(isBlockModifiedFromOrigin(doc.blocks[0])).toBe(false)
+  })
+
+  it('round-trips text block roles through .wrdoc serialization', () => {
+    const doc = createDocumentFromTemplate({
+      ...SIMPLE_TEMPLATE,
+      blocks: SIMPLE_TEMPLATE.blocks.map((block) =>
+        block.type === 'text' ? { ...block, role: 'poem' as const } : block,
+      ),
+    })
+    const parsed = parseWriterFile(serializeWriterFile(toWriterFile(doc))).document
+    expect(parsed.blocks[0].type).toBe('text')
+    if (parsed.blocks[0].type === 'text') {
+      expect(parsed.blocks[0].role).toBe('poem')
+    }
+  })
+
+  it('detects and resets template modifications', () => {
+    const doc = createDocumentFromTemplate(SIMPLE_TEMPLATE)
+    const block = doc.blocks[0]
+    const moved = {
+      ...doc,
+      blocks: doc.blocks.map((b) =>
+        b.id === block.id
+          ? { ...b, blockTransform: { ...b.blockTransform, xPt: b.blockTransform.xPt + 24 } }
+          : b,
+      ),
+    }
+    expect(isBlockModifiedFromOrigin(moved.blocks[0])).toBe(true)
+    const reset = resetBlockToTemplateOrigin(moved, block.id, 'position')
+    expect(reset.blocks[0].blockTransform).toEqual(block.templateOrigin?.blockTransform)
   })
 })
 

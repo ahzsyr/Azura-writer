@@ -356,7 +356,7 @@ function buildInk(scene: DocumentScene): string {
       const content = buildInkGroupContent(scene, grp, style, glyphIndex)
       return {
         zIndex: grp.zIndex,
-        markup: `<g id="ink-${grp.blockId}" data-block-id="${grp.blockId}" data-block-type="${grp.blockType}" data-write-dir="${grp.writeDir ?? 'rtl'}" data-editor-block="true" transform="${inkTransform}"${groupFilter}>${content}</g>`,
+        markup: `<g id="ink-${grp.blockId}" data-block-id="${grp.blockId}" data-block-type="${grp.blockType}" data-z-index="${grp.zIndex}" data-write-dir="${grp.writeDir ?? 'rtl'}" data-editor-block="true" transform="${inkTransform}"${groupFilter}>${content}</g>`,
       }
     })
     return [...withPaths]
@@ -419,7 +419,7 @@ function buildEditorInkLayers(scene: DocumentScene): import('@/lib/rendering/Ren
     const hasFx = grp.filterIds.length > 0
     const groupFilter = hasFx ? ` filter="url(#inkEffects-${grp.blockId})"` : ''
     const content = contentById.get(grp.blockId) ?? ''
-    const inner = `<g id="ink-${grp.blockId}" data-block-id="${grp.blockId}" data-block-type="${grp.blockType}" data-write-dir="${grp.writeDir ?? 'rtl'}" data-editor-block="true"${groupFilter}>${content}</g>`
+    const inner = `<g id="ink-${grp.blockId}" data-block-id="${grp.blockId}" data-block-type="${grp.blockType}" data-z-index="${grp.zIndex}" data-write-dir="${grp.writeDir ?? 'rtl'}" data-editor-block="true"${groupFilter}>${content}</g>`
     return {
       blockId: grp.blockId,
       blockType: grp.blockType,

@@ -26,6 +26,7 @@ import { CollapsiblePanel } from '@/components/shell/CollapsiblePanel'
 import { TemplatesPanel } from '@/components/shell/TemplatesPanel'
 import { CsvImportDialog } from '@/components/batch/CsvImportDialog'
 import { CsvBatchExportDialog } from '@/components/batch/CsvBatchExportDialog'
+import { CALLIGRAPHY_PACKS } from '@/lib/styles/calligraphyPacks'
 
 function PanelTitle({ children }: { children: React.ReactNode }) {
   return (
@@ -39,6 +40,8 @@ export function SectionPanel() {
   const section = useEditorStore((s) => s.activeSection)
   const doc = useEditorStore((s) => s.document)
   const setText = useEditorStore((s) => s.setText)
+  const setTextRole = useEditorStore((s) => s.setTextRole)
+  const applyCalligraphyPack = useEditorStore((s) => s.applyCalligraphyPack)
   const setTextDirection = useEditorStore((s) => s.setTextDirection)
   const setLayout = useEditorStore((s) => s.setLayout)
   const setWritingMotion = useEditorStore((s) => s.setWritingMotion)
@@ -49,6 +52,7 @@ export function SectionPanel() {
   const removeEffect = useEditorStore((s) => s.removeEffect)
   const duplicateEffect = useEditorStore((s) => s.duplicateEffect)
   const reorderEffects = useEditorStore((s) => s.reorderEffects)
+  const applyPenEffects = useEditorStore((s) => s.applyPenEffects)
   const setSelectedEffectId = useEditorStore((s) => s.setSelectedEffectId)
   const selectedEffectId = useEditorStore((s) => s.selectedEffectId)
   const addPage = useEditorStore((s) => s.addPage)
@@ -144,9 +148,20 @@ export function SectionPanel() {
           <Button
             type="button"
             variant="outline"
-            onClick={() => addSignatureBlock('Signature', 'natural')}
+            onClick={() => addSignatureBlock('Signature', 'simple', { mode: 'text' })}
           >
-            + Signature
+            + Text signature
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              void import('@/lib/signature/addImageSignatureWithPicker').then(({ addImageSignatureWithPicker }) =>
+                addImageSignatureWithPicker(),
+              )
+            }}
+          >
+            + Image signature
           </Button>
           <Button type="button" variant="outline" onClick={() => addDateBlock()}>
             + Date
@@ -343,9 +358,32 @@ export function SectionPanel() {
 
   if (section === 'text') {
     const dir = doc.textDirection ?? 'rtl'
+    const active = doc.blocks.find((b) => b.id === doc.activeBlockId)
+    const activeTextRole = active?.type === 'text' ? (active.role ?? 'paragraph') : 'paragraph'
     return (
       <div className="space-y-3">
         <PanelTitle>Text</PanelTitle>
+        {active?.type === 'text' && (
+          <div className="space-y-1.5">
+            <Label className="text-xs">Text role</Label>
+            <Select
+              value={activeTextRole}
+              onValueChange={(value) =>
+                setTextRole(value as import('@/lib/document').TextBlockRole)
+              }
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="paragraph">Paragraph</SelectItem>
+                <SelectItem value="quote">Quote</SelectItem>
+                <SelectItem value="poem">Poem</SelectItem>
+                <SelectItem value="verse">Verse</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <textarea
           dir={dir}
           lang={dir === 'rtl' ? 'ar' : 'en'}
@@ -433,9 +471,21 @@ export function SectionPanel() {
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => addSignatureBlock('Signature', 'natural')}
+            onClick={() => addSignatureBlock('Signature', 'simple', { mode: 'text' })}
           >
-            + Signature
+            + Text signature
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              void import('@/lib/signature/addImageSignatureWithPicker').then(({ addImageSignatureWithPicker }) =>
+                addImageSignatureWithPicker(),
+              )
+            }}
+          >
+            + Image signature
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => addDateBlock()}>
             + Written Date
@@ -447,14 +497,18 @@ export function SectionPanel() {
         </CollapsiblePanel>
 
         {(() => {
-          const active = doc.blocks.find((b) => b.id === doc.activeBlockId)
           if (active?.type === 'signature') {
+            const hasImage = Boolean(active.imageUrl)
+            const wantsImage = !active.text.trim() || active.templateSlot === 'signature-image'
             return (
               <div className="space-y-2 rounded-md border border-stone-200 bg-white p-3">
                 <PanelTitle>Signature</PanelTitle>
                 <p className="text-[11px] text-stone-500">
-                  Upload a photo or SVG of a handwritten signature, or keep typing a name
-                  for ink handwriting.
+                  {hasImage
+                    ? 'Image signatures use the uploaded photo or SVG first. The typed name stays as fallback text.'
+                    : wantsImage
+                      ? 'Upload a photo or SVG for this image signature slot.'
+                      : 'Type a name for ink handwriting, or upload a photo or SVG.'}
                 </p>
                 <input
                   key={signatureFileKey}
@@ -483,20 +537,11 @@ export function SectionPanel() {
                     }
                   }}
                 />
-                <Label className="text-xs">Typed name</Label>
-                <input
-                  className="w-full rounded border border-stone-300 px-2 py-1.5 text-sm"
-                  value={active.text ?? ''}
-                  onChange={(e) =>
-                    updateSignatureBlock(active.id, { text: e.target.value })
-                  }
-                  placeholder="Signature"
-                />
                 <div className="flex flex-wrap gap-1.5">
                   <Button
                     type="button"
                     size="sm"
-                    variant="outline"
+                    variant={!hasImage && wantsImage ? 'default' : 'outline'}
                     onClick={() => signatureImageRef.current?.click()}
                   >
                     {active.imageUrl ? 'Replace photo / SVG' : 'Upload photo / SVG'}
@@ -518,6 +563,19 @@ export function SectionPanel() {
                       Clear image
                     </Button>
                   ) : null}
+                </div>
+                <div className={hasImage ? 'space-y-1 opacity-75' : 'space-y-1'}>
+                  <Label className="text-xs">
+                    {hasImage ? 'Typed fallback name' : 'Typed name'}
+                  </Label>
+                  <input
+                    className="w-full rounded border border-stone-300 px-2 py-1.5 text-sm"
+                    value={active.text ?? ''}
+                    onChange={(e) =>
+                      updateSignatureBlock(active.id, { text: e.target.value })
+                    }
+                    placeholder={hasImage ? 'Optional fallback' : 'Signature'}
+                  />
                 </div>
                 {active.imageUrl ? (
                   <>
@@ -609,119 +667,14 @@ export function SectionPanel() {
   }
 
   if (section === 'pages') {
-    const activePage = doc.pages.find((p) => p.id === doc.activePageId)
-    const activeBlock = doc.blocks.find((b) => b.id === doc.activeBlockId)
     return (
       <div className="space-y-3">
         <PanelTitle>Pages</PanelTitle>
-        <div className="space-y-1">
-          {doc.pages.map((p, idx) => (
-            <div
-              key={p.id}
-              className={`rounded-md px-2 py-2 text-sm ${
-                doc.activePageId === p.id ? 'bg-stone-800 text-white' : 'bg-white ring-1 ring-stone-200'
-              }`}
-            >
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-2 text-left"
-                onClick={() => setActivePage(p.id)}
-              >
-                <span className="truncate">
-                  {p.locked ? '[L] ' : ''}
-                  {p.visible === false ? '[H] ' : ''}
-                  {p.pageNumber}. {p.name}
-                </span>
-              </button>
-              {doc.activePageId === p.id && (
-                <div className="mt-2 flex flex-wrap gap-1">
-                  <input
-                    className={`min-w-0 flex-1 rounded border px-1.5 py-0.5 text-xs ${
-                      doc.activePageId === p.id
-                        ? 'border-white/30 bg-white/10 text-white'
-                        : 'border-stone-300'
-                    }`}
-                    value={p.name ?? ''}
-                    onChange={(e) => renamePage(p.id, e.target.value)}
-                    aria-label="Rename page"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-1.5 text-[10px]"
-                    onClick={() => movePageUp(p.id)}
-                    disabled={idx === 0}
-                  >
-                    Up
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-1.5 text-[10px]"
-                    onClick={() => movePageDown(p.id)}
-                    disabled={idx === doc.pages.length - 1}
-                  >
-                    Down
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-1.5 text-[10px]"
-                    onClick={() => setPageLocked(p.id, !p.locked)}
-                  >
-                    {p.locked ? 'Unlock' : 'Lock'}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-1.5 text-[10px]"
-                    onClick={() => setPageVisible(p.id, p.visible === false)}
-                  >
-                    {p.visible === false ? 'Show' : 'Hide'}
-                  </Button>
-                  {doc.pages.length > 1 && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 px-1.5 text-[10px]"
-                      onClick={() => removePage(p.id)}
-                    >
-                      Remove
-                    </Button>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-1">
-          <Button type="button" size="sm" variant="outline" onClick={addPage}>
-            + Page
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={duplicateActivePage}>
-            Duplicate page
-          </Button>
-        </div>
-        {activePage?.locked && (
-          <p className="text-xs text-amber-700">This page is locked — block edits are disabled.</p>
-        )}
+        <p className="text-[11px] leading-relaxed text-stone-500">
+          Pages and Layers live in the <strong>right dock</strong> (Studio) so structure has one home.
+          Use Compose layout for Pages/Layers on the left.
+        </p>
         <TextBoxList />
-        {activeBlock && (
-          <div className="space-y-1">
-            <Label className="text-xs">Block writer</Label>
-            <input
-              className="w-full rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm"
-              value={activeBlock.writer ?? ''}
-              onChange={(e) => setBlockWriter(activeBlock.id, e.target.value)}
-              placeholder={doc.book?.defaults?.writerName ?? 'Writer'}
-            />
-          </div>
-        )}
       </div>
     )
   }
@@ -731,6 +684,27 @@ export function SectionPanel() {
       <div className="space-y-3">
         <PanelTitle>Font</PanelTitle>
         <FontSelector />
+        <div className="space-y-1.5">
+          <Label>Calligraphy packs</Label>
+          <p className="text-[11px] leading-snug text-stone-500">
+            Sets font, pen, and motion only. Effects stay off until you Apply Realism.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {CALLIGRAPHY_PACKS.map((pack) => (
+              <Button
+                key={pack.id}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="text-xs"
+                title={pack.importHint ?? pack.description}
+                onClick={() => applyCalligraphyPack(pack.id)}
+              >
+                {pack.label}
+              </Button>
+            ))}
+          </div>
+        </div>
         <ControlSlider
           label="Size"
           value={doc.layout.fontSize as number}
@@ -942,6 +916,11 @@ export function SectionPanel() {
     return (
       <div className="space-y-3">
         <PanelTitle>Ink Effects</PanelTitle>
+        {doc.effects.length === 0 && (
+          <p className="text-[11px] leading-relaxed text-stone-500">
+            No effects — add bleed or feather manually, or use Apply Realism / Apply pen effects for the current pen&apos;s preset.
+          </p>
+        )}
         <div className="space-y-2">
           {doc.effects.map((fx, index) => {
             const meta = EFFECT_META[fx.type] ?? { label: fx.type, description: '' }
@@ -1041,6 +1020,14 @@ export function SectionPanel() {
             ))}
           </SelectContent>
         </Select>
+        <div className="flex flex-col gap-1.5">
+          <Button type="button" size="sm" variant="outline" className="w-full" onClick={() => applyPenEffects()}>
+            Apply Realism
+          </Button>
+          <Button type="button" size="sm" variant="ghost" className="w-full" onClick={() => applyPenEffects()}>
+            Apply pen effects
+          </Button>
+        </div>
         <ControlSlider
           label="Writing speed"
           value={doc.layout.writingSpeed}

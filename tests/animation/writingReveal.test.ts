@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyReveal,
+  applyIntroOutroPauses,
   buildRevealSchedule,
   collectGlyphs,
   glyphRevealMeta,
@@ -356,6 +357,22 @@ describe('buildRevealSchedule', () => {
     expect(scaled.durationMs).toBe(natural.durationMs * 2)
     expect(scaled.revealAtMs).toEqual(natural.revealAtMs)
     expect(revealedCountAtTime(scaled, natural.durationMs)).toBe(8)
+  })
+
+  it('applyIntroOutroPauses keeps first second empty and last second fully revealed', () => {
+    const writing = buildRevealSchedule({
+      glyphCount: 8,
+      speed: 1,
+      pauseBetweenLines: false,
+      naturalPauses: false,
+      seed: 1,
+    })
+    const schedule = applyIntroOutroPauses(writing, 1000, 1000)
+    expect(schedule.durationMs).toBe(writing.durationMs + 2000)
+    expect(revealedCountAtTime(schedule, 0)).toBe(0)
+    expect(revealedCountAtTime(schedule, 999)).toBe(0)
+    expect(revealedCountAtTime(schedule, 1000 + writing.durationMs)).toBeGreaterThanOrEqual(8)
+    expect(revealedCountAtTime(schedule, schedule.durationMs - 1)).toBeGreaterThanOrEqual(8)
   })
 
   it('glyphRevealMeta reads data-w', () => {

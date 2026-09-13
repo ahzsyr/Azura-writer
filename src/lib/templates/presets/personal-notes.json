@@ -12,7 +12,12 @@
     "penId": "fountain",
     "paperId": "blank"
   },
-  "pages": [{ "id": "tpl-page-1", "name": "Page 1" }],
+  "pages": [
+    {
+      "id": "tpl-page-1",
+      "name": "Page 1"
+    }
+  ],
   "blocks": [
     {
       "id": "tpl-date",
@@ -21,7 +26,13 @@
       "date": "2026-01-01",
       "format": "D MMMM YYYY",
       "dateSource": "today",
-      "blockTransform": { "xPt": 0, "yPt": -48, "scale": 0.8, "rotationDeg": 1 },
+      "blockTransform": {
+        "xPt": 397.28,
+        "yPt": 48,
+        "scale": 0.9,
+        "rotationDeg": -1,
+        "width": 150
+      },
       "style": {
         "fontId": "aref-ruqaa",
         "fontSize": 14,
@@ -35,9 +46,25 @@
         "textDirection": "rtl",
         "alignment": "start",
         "writingAngleDeg": 1,
-        "arabicMarks": { "enabled": false, "color": "#b23a48", "opacity": 0.8, "inheritEffects": true }
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
       },
-      "writingMotion": { "preset": "natural", "enabled": true, "amount": 0.25, "baselineDrift": 0.1, "rotationVariation": 0.08, "scaleVariation": 0.04, "spacingVariation": 0.08, "pressureVariation": 0.2, "frequency": 1.1, "seed": 88 },
+      "writingMotion": {
+        "preset": "natural",
+        "enabled": true,
+        "amount": 0.25,
+        "baselineDrift": 0.1,
+        "rotationVariation": 0.08,
+        "scaleVariation": 0.04,
+        "spacingVariation": 0.08,
+        "pressureVariation": 0.2,
+        "frequency": 1.1,
+        "seed": 88
+      },
       "effects": [],
       "locked": false,
       "visible": true,
@@ -48,7 +75,13 @@
       "type": "text",
       "pageId": "tpl-page-1",
       "text": "ملاحظات اليوم",
-      "blockTransform": { "xPt": 0, "yPt": -18, "scale": 1.2, "rotationDeg": -2 },
+      "blockTransform": {
+        "xPt": 48,
+        "yPt": 96,
+        "scale": 1,
+        "rotationDeg": -1,
+        "width": 499.28
+      },
       "style": {
         "fontId": "aref-ruqaa",
         "fontSize": 24,
@@ -62,9 +95,25 @@
         "textDirection": "rtl",
         "alignment": "start",
         "writingAngleDeg": -2,
-        "arabicMarks": { "enabled": false, "color": "#b23a48", "opacity": 0.8, "inheritEffects": true }
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
       },
-      "writingMotion": { "preset": "natural", "enabled": true, "amount": 0.38, "baselineDrift": 0.15, "rotationVariation": 0.12, "scaleVariation": 0.06, "spacingVariation": 0.1, "pressureVariation": 0.28, "frequency": 1.2, "seed": 101 },
+      "writingMotion": {
+        "preset": "natural",
+        "enabled": true,
+        "amount": 0.38,
+        "baselineDrift": 0.15,
+        "rotationVariation": 0.12,
+        "scaleVariation": 0.06,
+        "spacingVariation": 0.1,
+        "pressureVariation": 0.28,
+        "frequency": 1.2,
+        "seed": 101
+      },
       "effects": [],
       "locked": false,
       "visible": true,
@@ -75,7 +124,14 @@
       "type": "text",
       "pageId": "tpl-page-1",
       "text": "اكتب ملاحظاتك هنا. هذه المساحة لك تماماً لتسجيل أفكارك وخواطرك بخط جميل يشبه الكتابة اليدوية.",
-      "blockTransform": { "xPt": 0, "yPt": 24, "scale": 1, "rotationDeg": -1.5 },
+      "blockTransform": {
+        "xPt": 48,
+        "yPt": 160,
+        "scale": 1,
+        "rotationDeg": -2,
+        "width": 499.28,
+        "height": 560
+      },
       "style": {
         "fontId": "amiri",
         "fontSize": 18,
@@ -89,9 +145,25 @@
         "textDirection": "rtl",
         "alignment": "start",
         "writingAngleDeg": -1.5,
-        "arabicMarks": { "enabled": false, "color": "#b23a48", "opacity": 0.8, "inheritEffects": true }
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
       },
-      "writingMotion": { "preset": "natural", "enabled": true, "amount": 0.4, "baselineDrift": 0.2, "rotationVariation": 0.12, "scaleVariation": 0.06, "spacingVariation": 0.1, "pressureVariation": 0.25, "frequency": 1.1, "seed": 42 },
+      "writingMotion": {
+        "preset": "natural",
+        "enabled": true,
+        "amount": 0.4,
+        "baselineDrift": 0.2,
+        "rotationVariation": 0.12,
+        "scaleVariation": 0.06,
+        "spacingVariation": 0.1,
+        "pressureVariation": 0.25,
+        "frequency": 1.1,
+        "seed": 42
+      },
       "effects": [],
       "locked": false,
       "visible": true,
@@ -102,6 +174,11 @@
     "fontSize": 18,
     "letterSpacing": 0,
     "lineSpacing": 1.7,
-    "margins": { "top": 64, "right": 56, "bottom": 64, "left": 56 }
+    "margins": {
+      "top": 64,
+      "right": 56,
+      "bottom": 64,
+      "left": 56
+    }
   }
 }

@@ -22,6 +22,25 @@ import {
 import { color, pt } from '@/lib/units'
 
 describe('blocks', () => {
+  it('creates text / signature / date / writer without effects by default', () => {
+    const text = createDefaultTextBlock('page-1')
+    expect(text.effects).toEqual([])
+    expect(text.writingMotion.preset).toBe('none')
+    expect(text.writingMotion.enabled).toBe(false)
+    const sig = createSignatureBlock('page-1', 'Name')
+    expect(sig.effects).toEqual([])
+    expect(sig.writingMotion.preset).toBe('none')
+    const date = createDateBlock('page-1')
+    expect(date.effects).toEqual([])
+    expect(date.writingMotion.preset).toBe('none')
+    const writer = createWriterBlock('page-1')
+    expect(writer.effects).toEqual([])
+    expect(writer.writingMotion.preset).toBe('none')
+    const doc = createDefaultDocument()
+    expect(doc.blocks[0]!.effects).toEqual([])
+    expect(doc.blocks[0]!.writingMotion.preset).toBe('none')
+  })
+
   it('adds a text block with unique id and current style', () => {
     const doc = createDefaultDocument()
     const block = createDefaultTextBlock(doc.activePageId, {
@@ -38,11 +57,18 @@ describe('blocks', () => {
 
   it('duplicates with unique id and deep-cloned effects', () => {
     const doc = createDefaultDocument()
-    const source = doc.blocks[0]!
+    const source = {
+      ...doc.blocks[0]!,
+      effects: [
+        { id: 'fx-1', type: 'pressure', amount: 0.8, enabled: true },
+        { id: 'fx-2', type: 'feather', amount: 0.4, enabled: true },
+      ],
+    }
     const dup = cloneBlock(source)
     expect(dup.id).not.toBe(source.id)
     expect(dup.effects).not.toBe(source.effects)
     expect(dup.effects[0]).not.toBe(source.effects[0])
+    expect(dup.effects).toHaveLength(2)
     expect(dup.style).not.toBe(source.style)
     expect(dup.blockTransform.xPt).toBe(source.blockTransform.xPt + 12)
     expect(dup.blockTransform.yPt).toBe(source.blockTransform.yPt + 12)
@@ -94,7 +120,7 @@ describe('signature', () => {
     expect(sig.type).toBe('signature')
     expect(sig.text).toBe('BRT Trading')
     expect(sig.style.fontId).toBe('aref-ruqaa')
-    expect(sig.effects.length).toBeGreaterThan(0)
+    expect(sig.effects).toEqual([])
     expect(sig.imageUrl).toBeNull()
   })
 

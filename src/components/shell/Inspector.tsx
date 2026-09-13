@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { PageSizeControls } from '@/components/shell/PageSizeControls'
 import { getPenPreset, PEN_PRESETS } from '@/lib/pens/registry'
 import { placementForRole, type PlacementRole } from '@/lib/document/placement'
+import { isBlockModifiedFromOrigin } from '@/lib/document/template'
 
 export function Inspector({ embedded = false }: { embedded?: boolean }) {
   const target = useEditorStore((s) => s.selectionTarget)
@@ -24,6 +25,7 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
   const beginBlockTransform = useEditorStore((s) => s.beginBlockTransform)
   const commitBlockTransform = useEditorStore((s) => s.commitBlockTransform)
   const setLayout = useEditorStore((s) => s.setLayout)
+  const setTextRole = useEditorStore((s) => s.setTextRole)
   const setPaperId = useEditorStore((s) => s.setPaperId)
   const setPenId = useEditorStore((s) => s.setPenId)
   const selectedEffectId = useEditorStore((s) => s.selectedEffectId)
@@ -43,11 +45,22 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
   const updateDateBlock = useEditorStore((s) => s.updateDateBlock)
   const updateSignatureBlock = useEditorStore((s) => s.updateSignatureBlock)
   const setBlockWriter = useEditorStore((s) => s.setBlockWriter)
+  const resetBlockToTemplateOrigin = useEditorStore((s) => s.resetBlockToTemplateOrigin)
+  const resetSelectedBlocksToTemplateOrigin = useEditorStore(
+    (s) => s.resetSelectedBlocksToTemplateOrigin,
+  )
   const signatureImageRef = useRef<HTMLInputElement>(null)
 
   const effect = doc.effects.find((e) => e.id === selectedEffectId)
   const multi = selectedBlockIds.length > 1
   const activeBlock = doc.blocks.find((b) => b.id === doc.activeBlockId)
+  const selectedBlocks = doc.blocks.filter((b) => selectedBlockIds.includes(b.id))
+  const templateBlocks = selectedBlocks.length
+    ? selectedBlocks.filter((b) => b.templateOrigin)
+    : activeBlock?.templateOrigin
+      ? [activeBlock]
+      : []
+  const templateModified = templateBlocks.some(isBlockModifiedFromOrigin)
   const blockType = activeBlock?.type ?? 'text'
 
   const shell = embedded
@@ -105,14 +118,14 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
     )
   }
 
-  if (!selected || target === 'paper') {
+  if (!selected || target === 'paper' || target === 'page') {
     return (
       <aside className={shell}>
         <div className="border-b ui-border px-4 py-3">
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] ui-muted">
-            Page & paper
+            Page
           </h2>
-          <p className="mt-1 text-xs ui-muted">Document canvas settings</p>
+          <p className="mt-1 text-xs ui-muted">Paper, size, and margins — no block selected</p>
         </div>
         <div className={contentClass.replace('space-y-4', 'space-y-3')}>
           <div className="space-y-1">
@@ -131,6 +144,30 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
             </Select>
           </div>
           <PageSizeControls />
+          <ControlSlider
+            label="Margin top"
+            value={doc.layout.margins.top as number}
+            min={0}
+            max={120}
+            step={1}
+            defaultValue={48}
+            display={`${doc.layout.margins.top} pt`}
+            onChange={(v) =>
+              setLayout({ margins: { ...doc.layout.margins, top: pt(v) } })
+            }
+          />
+          <ControlSlider
+            label="Margin bottom"
+            value={doc.layout.margins.bottom as number}
+            min={0}
+            max={120}
+            step={1}
+            defaultValue={48}
+            display={`${doc.layout.margins.bottom} pt`}
+            onChange={(v) =>
+              setLayout({ margins: { ...doc.layout.margins, bottom: pt(v) } })
+            }
+          />
         </div>
       </aside>
     )
@@ -166,6 +203,43 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
           <div className="flex items-center justify-between gap-2">
             <Label className="text-xs">Sync selected blocks</Label>
             <Switch checked={syncSelectedStyle} onCheckedChange={setSyncSelectedStyle} />
+          </div>
+        )}
+
+        {templateBlocks.length > 0 && activeBlock && (
+          <div className="space-y-2 rounded-md border ui-border ui-panel-card p-3">
+            <div className="flex items-center justify-between gap-2">
+              <Label className="text-[11px] ui-muted">Template</Label>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] ${
+                  templateModified
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-emerald-100 text-emerald-800'
+                }`}
+              >
+                {templateModified ? 'Modified' : 'Original'}
+              </span>
+            </div>
+            {!multi && activeBlock.templateSlot && (
+              <div className="truncate text-xs text-stone-500">{activeBlock.templateSlot}</div>
+            )}
+            <div className="grid grid-cols-3 gap-1">
+              {(['position', 'style', 'all'] as const).map((mode) => (
+                <Button
+                  key={mode}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[10px] capitalize"
+                  onClick={() => {
+                    if (multi) resetSelectedBlocksToTemplateOrigin(mode)
+                    else resetBlockToTemplateOrigin(activeBlock.id, mode)
+                  }}
+                >
+                  {mode}
+                </Button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -247,12 +321,34 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
         {!multi && (blockType === 'text' || blockType === 'writer') && (
           <div className="space-y-2">
             <Label className="text-[11px] ui-muted">Typography</Label>
+            {activeBlock?.type === 'text' && (
+              <div className="space-y-1">
+                <Label className="text-[11px] ui-muted">Text role</Label>
+                <Select
+                  value={activeBlock.role ?? 'paragraph'}
+                  onValueChange={(value) =>
+                    setTextRole(value as import('@/lib/document').TextBlockRole)
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="paragraph">Paragraph</SelectItem>
+                    <SelectItem value="quote">Quote</SelectItem>
+                    <SelectItem value="poem">Poem</SelectItem>
+                    <SelectItem value="verse">Verse</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <ControlSlider
               label="Font size"
               value={doc.layout.fontSize as number}
               min={10}
               max={48}
               step={1}
+              defaultValue={18}
               display={`${doc.layout.fontSize} pt`}
               onChange={(v) => setLayout({ fontSize: pt(v) })}
             />
@@ -305,6 +401,13 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
         {!multi && blockType === 'signature' && activeBlock?.type === 'signature' && (
           <div className="space-y-2 rounded-md border ui-border ui-panel-card p-3">
             <Label className="text-[11px] ui-muted">Signature source</Label>
+            <p className="text-[11px] text-stone-500">
+              {activeBlock.imageUrl
+                ? 'Uploaded image is used first. Typed text is an optional fallback.'
+                : !activeBlock.text.trim() || activeBlock.templateSlot === 'signature-image'
+                  ? 'Upload a photo or SVG for this image signature slot.'
+                  : 'Type a name for ink handwriting, or upload a photo or SVG.'}
+            </p>
             <input
               ref={signatureImageRef}
               type="file"
@@ -331,7 +434,12 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
             <Button
               type="button"
               size="sm"
-              variant="outline"
+              variant={
+                !activeBlock.imageUrl &&
+                (!activeBlock.text.trim() || activeBlock.templateSlot === 'signature-image')
+                  ? 'default'
+                  : 'outline'
+              }
               className="w-full"
               onClick={() => signatureImageRef.current?.click()}
             >
@@ -356,12 +464,21 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
                 Clear image
               </Button>
             )}
-            <input
-              className="w-full rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm"
-              value={activeBlock.text ?? ''}
-              onChange={(e) => updateSignatureBlock(activeBlock.id, { text: e.target.value })}
-              placeholder="Typed signature"
-            />
+            {!activeBlock.imageUrl ? (
+              <div className="space-y-1">
+                <Label className="text-[11px] ui-muted">Typed name</Label>
+                <input
+                  className="w-full rounded-md border border-stone-300 bg-white px-2 py-1.5 text-sm"
+                  value={activeBlock.text ?? ''}
+                  onChange={(e) => updateSignatureBlock(activeBlock.id, { text: e.target.value })}
+                  placeholder="Typed signature"
+                />
+              </div>
+            ) : (
+              <p className="text-[10px] text-stone-400">
+                Clear the image to use a typed signature instead.
+              </p>
+            )}
           </div>
         )}
 
@@ -430,7 +547,7 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
 
         <div>
           <Label className="mb-2 block text-[11px] ui-muted">Position</Label>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             <ControlSlider
               label="X"
               value={doc.blockTransform.xPt}
@@ -489,13 +606,39 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
           )}
         </div>
         <div>
-          <Label className="mb-2 block text-[11px] ui-muted">Transform</Label>
+          <Label className="mb-2 block text-[11px] ui-muted">Frame</Label>
+          <div className="grid grid-cols-2 gap-3">
+            <ControlSlider
+              label="Width"
+              value={doc.blockTransform.width ?? 200}
+              min={100}
+              max={800}
+              step={1}
+              display={`${Math.round(doc.blockTransform.width ?? 200)} pt`}
+              onChange={(v) => onTransformChange({ width: v })}
+              onCommit={() => commitBlockTransform()}
+            />
+            <ControlSlider
+              label="Height"
+              value={doc.blockTransform.height ?? 80}
+              min={16}
+              max={600}
+              step={1}
+              display={`${Math.round(doc.blockTransform.height ?? 80)} pt`}
+              onChange={(v) => onTransformChange({ height: v })}
+              onCommit={() => commitBlockTransform()}
+            />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label className="mb-0 block text-[11px] ui-muted">Transform</Label>
           <ControlSlider
             label="Scale"
             value={doc.blockTransform.scale}
-            min={0.5}
-            max={2}
+            min={0.25}
+            max={4}
             step={0.01}
+            defaultValue={1}
             display={`${Math.round(doc.blockTransform.scale * 100)}%`}
             onChange={(v) => onTransformChange({ scale: v })}
             onCommit={() => commitBlockTransform()}
@@ -503,9 +646,10 @@ export function Inspector({ embedded = false }: { embedded?: boolean }) {
           <ControlSlider
             label="Angle"
             value={doc.blockTransform.rotationDeg}
-            min={-45}
-            max={45}
+            min={-180}
+            max={180}
             step={0.5}
+            defaultValue={0}
             display={`${doc.blockTransform.rotationDeg.toFixed(1)}°`}
             onChange={(v) => onTransformChange({ rotationDeg: v })}
             onCommit={() => commitBlockTransform()}

@@ -9,6 +9,8 @@
 import type { QualityTier } from '@/lib/rendering/RenderContext'
 import type { EffectStep } from '@/lib/effects/EffectGraph'
 
+export type ExportQualityProfile = 'preview' | 'standard' | 'production' | 'maximum'
+
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -33,6 +35,28 @@ export const QUALITY_DPI: Record<QualityTier, number> = {
   standard:   96,
   high:       144,
   production: 300,
+}
+
+/**
+ * Product-facing export quality labels mapped onto the existing renderer tiers.
+ *
+ * Preview    → draft: fast checks and small previews.
+ * Standard   → high: normal user export without production DPI cost.
+ * Production → production: print/export defaults at 300 DPI.
+ * Maximum    → production: same renderer tier, callers may opt into higher DPI.
+ */
+export const EXPORT_QUALITY_PROFILE_TIER: Record<ExportQualityProfile, QualityTier> = {
+  preview: 'draft',
+  standard: 'high',
+  production: 'production',
+  maximum: 'production',
+}
+
+export const EXPORT_QUALITY_PROFILE_DPI: Record<ExportQualityProfile, number> = {
+  preview: QUALITY_DPI.standard,
+  standard: QUALITY_DPI.high,
+  production: QUALITY_DPI.production,
+  maximum: 600,
 }
 
 // ---------------------------------------------------------------------------

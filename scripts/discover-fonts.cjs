@@ -27,6 +27,10 @@ const LABEL_OVERRIDES = {
   TajawalRegular: 'Tajawal',
   ReemKufi: 'Reem Kufi',
   ReemKufiRegular: 'Reem Kufi',
+  Katibeh: 'Katibeh',
+  KatibehRegular: 'Katibeh',
+  Mirza: 'Mirza',
+  MirzaRegular: 'Mirza',
   ScheherazadeNew: 'Scheherazade',
   ScheherazadeNewRegular: 'Scheherazade',
   Lateef: 'Lateef',
@@ -43,6 +47,8 @@ const ID_OVERRIDES = {
   ArefRuqaa: 'aref-ruqaa',
   ReemKufi: 'reem-kufi',
   PlaypenSansArabic: 'playpen-sans-arabic',
+  Katibeh: 'katibeh',
+  Mirza: 'mirza',
 }
 
 function stripWeightSuffix(base) {

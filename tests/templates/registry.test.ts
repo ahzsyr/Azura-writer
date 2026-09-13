@@ -3,8 +3,14 @@ import { BUILT_IN_TEMPLATES, getTemplate, listTemplates } from '@/lib/templates/
 import { createDocumentFromTemplate } from '@/lib/document/template'
 
 describe('built-in template registry', () => {
-  it('has exactly 5 templates', () => {
-    expect(BUILT_IN_TEMPLATES).toHaveLength(5)
+  it('has the built-in template set including layout presets', () => {
+    expect(BUILT_IN_TEMPLATES.length).toBeGreaterThanOrEqual(15)
+    expect(getTemplate('layout-centered-quote')?.tags).toContain('layout')
+    expect(getTemplate('layout-poem')?.tags).toContain('poetry')
+    expect(getTemplate('layout-verse')?.tags).toContain('verse')
+    expect(getTemplate('layout-header-footer')?.tags).toContain('header-footer')
+    expect(getTemplate('layout-letter-close')?.tags).toContain('formal-close')
+    expect(getTemplate('layout-title-body')?.tags).toContain('layout')
   })
 
   it('all templates have required fields', () => {
@@ -25,7 +31,7 @@ describe('built-in template registry', () => {
   })
 
   it('listTemplates without category returns all', () => {
-    expect(listTemplates()).toHaveLength(5)
+    expect(listTemplates()).toHaveLength(BUILT_IN_TEMPLATES.length)
   })
 
   it('listTemplates filters by category', () => {
@@ -40,6 +46,22 @@ describe('built-in template registry', () => {
       expect(doc.pages.length).toBeGreaterThan(0)
       expect(doc.blocks.length).toBeGreaterThan(0)
     }
+  })
+
+  it('layout templates carry roles and image signature slots', () => {
+    const quote = getTemplate('layout-centered-quote')
+    expect(quote?.blocks.some((b) => b.type === 'text' && b.role === 'quote')).toBe(true)
+
+    const poem = getTemplate('layout-poem')
+    expect(poem?.blocks.some((b) => b.type === 'text' && b.role === 'poem')).toBe(true)
+
+    const verse = getTemplate('layout-verse')
+    expect(verse?.blocks.some((b) => b.type === 'text' && b.role === 'verse')).toBe(true)
+
+    const titleBody = createDocumentFromTemplate(getTemplate('layout-title-body')!)
+    const imageSlot = titleBody.blocks.find((b) => b.templateSlot === 'signature-image')
+    expect(imageSlot?.type).toBe('signature')
+    expect(imageSlot && 'imageUrl' in imageSlot ? imageSlot.imageUrl : undefined).toBeNull()
   })
 
   it('certificate template is landscape', () => {

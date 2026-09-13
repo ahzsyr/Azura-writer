@@ -25,6 +25,7 @@ export type {
   DateFormat,
   BlockType,
   SignatureImageMime,
+  TextBlockRole,
   WriterTextBlock,
   WriterSignatureBlock,
   WriterDateBlock,
@@ -60,7 +61,10 @@ export {
   cloneStyle,
   cloneMotion,
   createTextBlockStyle,
+  textRoleDefaults,
   styleFromDocument,
+  styleFromBookDefaults,
+  createNeutralWritingMotion,
   applyStyleToDocument,
   formatDateValue,
   todayIsoLocal,
@@ -95,6 +99,7 @@ export {
   renumberPages,
   duplicatePage,
   movePage,
+  reorderPages,
   renamePage,
   setPageLocked,
   setPageVisible,
@@ -124,6 +129,31 @@ export {
 } from './book'
 
 // ---------- placement (pre-existing) -------------------------------------
-export { defaultTopRightPlacement, placementForRole } from './placement'
+export { defaultTopRightPlacement, defaultBottomRightPlacement, placementForRole, bodyPlacement, headerPlacement, footerPlacement, TEMPLATE_MARGINS } from './placement'
 export type { PlacementRole } from './placement'
+
+// ---------- transform / frame (v0.2) --------------------------------------
+export {
+  MIN_BLOCK_FRAME_WIDTH_PT,
+  FRAME_FLOURISH_PAD_PT,
+  MIN_BLOCK_SCALE,
+  MAX_BLOCK_SCALE,
+  clampBlockFrameWidth,
+  clampBlockScale,
+  clampBlockTransform,
+  pageContentWidthPt,
+  resolveWrapContentWidth,
+  defaultBlockFrameWidth,
+  lineOriginX,
+} from './transform'
+export type { TextAlignment } from './transform'
+
+// ---------- templates ------------------------------------------------------
+export {
+  createDocumentFromTemplate,
+  extractTemplateFromDocument,
+  isBlockModifiedFromOrigin,
+  resetBlockToTemplateOrigin,
+} from './template'
+export type { DocumentTemplate, TemplateCategory } from './template'
 

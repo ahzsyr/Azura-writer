@@ -35,6 +35,13 @@ export const DISCOVERED_FONTS: DiscoveredFontAsset[] = [
     "file": "Cairo-Regular.ttf"
   },
   {
+    "id": "katibeh",
+    "family": "Katibeh",
+    "label": "Katibeh",
+    "url": "/fonts/Katibeh-Regular.ttf",
+    "file": "Katibeh-Regular.ttf"
+  },
+  {
     "id": "lateef",
     "family": "Lateef",
     "label": "Lateef",

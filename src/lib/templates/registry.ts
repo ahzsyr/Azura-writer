@@ -8,12 +8,24 @@ import schoolJson from './presets/school.json'
 import examJson from './presets/exam.json'
 import personalNotesJson from './presets/personal-notes.json'
 import formalDocumentJson from './presets/formal-document.json'
+import layoutCenteredQuoteJson from './presets/layout-centered-quote.json'
+import layoutPoemJson from './presets/layout-poem.json'
+import layoutLetterCloseJson from './presets/layout-letter-close.json'
+import layoutTitleBodyJson from './presets/layout-title-body.json'
+import layoutVerseJson from './presets/layout-verse.json'
+import layoutHeaderFooterJson from './presets/layout-header-footer.json'
 
 /** All built-in templates in display order. */
 export const BUILT_IN_TEMPLATES: DocumentTemplate[] = [
   blankJson as unknown as DocumentTemplate,
   letterJson as unknown as DocumentTemplate,
   formalDocumentJson as unknown as DocumentTemplate,
+  layoutCenteredQuoteJson as unknown as DocumentTemplate,
+  layoutPoemJson as unknown as DocumentTemplate,
+  layoutVerseJson as unknown as DocumentTemplate,
+  layoutHeaderFooterJson as unknown as DocumentTemplate,
+  layoutLetterCloseJson as unknown as DocumentTemplate,
+  layoutTitleBodyJson as unknown as DocumentTemplate,
   schoolJson as unknown as DocumentTemplate,
   examJson as unknown as DocumentTemplate,
   personalNotesJson as unknown as DocumentTemplate,

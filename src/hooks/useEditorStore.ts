@@ -4,6 +4,7 @@ import { create } from 'zustand'
 import {
   applyStyleToBlocks,
   blocksOnPage,
+  blocksOnPageByZ,
   cloneBlock,
   cloneEffects,
   cloneMotion,
@@ -15,7 +16,14 @@ import {
   createId,
   createSignatureBlock,
   createWriterBlock,
+  createNeutralWritingMotion,
+  defaultBlockFrameWidth,
   defaultWriterName,
+  textRoleDefaults,
+  clampBlockFrameWidth,
+  clampBlockScale,
+  clampBlockTransform,
+  MIN_BLOCK_FRAME_WIDTH_PT,
   duplicatePage,
   formatWriterLabel,
   isPageLocked,
@@ -25,9 +33,11 @@ import {
   renamePage as renamePageInDoc,
   reorderBlocksDocumentOrder as reorderBlocksDocumentOrderInDoc,
   reorderBlocksOnPage as reorderBlocksOnPageInDoc,
+  reorderPages as reorderPagesInDoc,
   sessionFromDocument,
   setPageLocked as setPageLockedInDoc,
   setPageVisible as setPageVisibleInDoc,
+  styleFromBookDefaults,
   styleFromDocument,
   touchBookModified,
   updateBlocksByIds,
@@ -38,12 +48,14 @@ import {
   type CopiedBlockStyle,
   type DateFormat,
   type SignaturePresetId,
+  type TextBlockRole,
   type WritingMotionConfig,
   type WritingMotionPreset,
   type WriterBlock,
   type WriterDocument,
   type WriterHandProfile,
 } from '@/lib/document'
+import { resetBlockToTemplateOrigin as resetBlockToTemplateOriginInDoc } from '@/lib/document/template'
 import type { InkEditorLayer } from '@/lib/rendering/RenderContext'
 import { color, opacity, pt, getPagePreset, type PageSizeName } from '@/lib/units'
 import {
@@ -58,12 +70,17 @@ import { getPenPreset } from '@/lib/pens/registry'
 import { effectsFromPen, nextEffectId, type DocEffectStep } from '@/lib/effects/docEffects'
 import { applyMotionPreset } from '@/lib/motion/presets'
 import { applyStylePreset, type StylePresetId } from '@/lib/styles/presets'
+import {
+  applyCalligraphyPackToBlock,
+} from '@/lib/styles/calligraphyPacks'
+import { DISCOVERED_FONTS } from '@/lib/fonts/discoveredFonts.generated'
 import { createDocumentFromTemplate, extractTemplateFromDocument } from '@/lib/document/template'
 import type { TemplateCategory } from '@/lib/document/template'
 import { getTemplate } from '@/lib/templates/registry'
 import { getUserTemplate, saveUserTemplate } from '@/lib/templates/userTemplates'
 import { importCsvIntoDocument } from '@/lib/batch/importCsv'
 import type { CsvNormalizedRow } from '@/lib/batch/csvParse'
+import { getLayoutConfig } from '@/lib/workspace/layoutConfig'
 
 type HistoryEntry = WriterDocument
 
@@ -124,6 +141,18 @@ type EditorState = {
   /** Transient snap-feedback lines during drag (not in history). */
   activeSnapLines: GuideLine[]
   canvasFullscreen: boolean
+  /** Studio shell mode — session/UI only, never in WriterDocument. */
+  workspaceLayout: import('@/lib/workspace/layout').WorkspaceLayoutId
+  toolsOpen: boolean
+  leftDockOpen: boolean
+  rightDockOpen: boolean
+  activeTool: import('@/lib/workspace/layout').WorkspaceToolId
+  /** Layout to restore when leaving Present. */
+  lastNonPresentLayout: import('@/lib/workspace/layout').WorkspaceLayoutId
+  /** Soft mode suggestion banner (non-forcing). */
+  layoutSuggestion: import('@/lib/workspace/layout').WorkspaceLayoutId | null
+  autoSuggestLayouts: boolean
+  calligraphyAdvanced: boolean
   animation: AnimationState
   lastRenderMs: number
   glyphCount: number
@@ -143,9 +172,14 @@ type EditorState = {
   fileSession: import('@/lib/persistence/fileHandle').WrdocFileSession
 
   setText: (text: string) => void
+  setTextRole: (role: TextBlockRole) => void
   setTextDirection: (dir: 'rtl' | 'ltr') => void
   setFontId: (fontId: string) => void
   setPenId: (penId: string) => void
+  /** Replace selected blocks' effects with the current pen preset effects (explicit opt-in). */
+  applyPenEffects: () => void
+  /** Apply calligraphy pack (font/pen/motion/layout) without changing effects. */
+  applyCalligraphyPack: (id: import('@/lib/styles/calligraphyPacks').CalligraphyPackId) => void
   setPaperId: (paperId: string) => void
   setLayout: (partial: Partial<WriterDocument['layout']>) => void
   beginBlockTransform: () => void
@@ -156,6 +190,8 @@ type EditorState = {
     dy?: number
     dScale?: number
     dRotation?: number
+    dWidth?: number
+    dHeight?: number
     absolute?: Partial<BlockTransform>
   }) => void
   commitBlockTransform: () => void
@@ -189,6 +225,14 @@ type EditorState = {
   setSafeAreaConfig: (config: SafeAreaConfig) => void
   setActiveSnapLines: (lines: GuideLine[]) => void
   setCanvasFullscreen: (v: boolean) => void
+  setWorkspaceLayout: (layout: import('@/lib/workspace/layout').WorkspaceLayoutId) => void
+  setToolsOpen: (v: boolean) => void
+  setLeftDockOpen: (v: boolean) => void
+  setRightDockOpen: (v: boolean) => void
+  setActiveTool: (tool: import('@/lib/workspace/layout').WorkspaceToolId) => void
+  setLayoutSuggestion: (layout: import('@/lib/workspace/layout').WorkspaceLayoutId | null) => void
+  setAutoSuggestLayouts: (v: boolean) => void
+  setCalligraphyAdvanced: (v: boolean) => void
   setAnimation: (partial: Partial<AnimationState>) => void
   setDiagnosticsView: (glyphCount: number, lastRenderMs: number) => void
   setWritingMotion: (partial: Partial<WritingMotionConfig>) => void
@@ -212,13 +256,18 @@ type EditorState = {
   duplicateActivePage: () => void
   movePageUp: (pageId: string) => void
   movePageDown: (pageId: string) => void
+  reorderPages: (orderedIds: string[]) => void
   renamePage: (pageId: string, name: string) => void
   setPageLocked: (pageId: string, locked: boolean) => void
   setPageVisible: (pageId: string, visible: boolean) => void
   copySelectedBlocksToPage: (targetPageId: string) => void
   setActivePage: (pageId: string) => void
   addBlock: () => void
-  addSignatureBlock: (text?: string, preset?: SignaturePresetId) => void
+  addSignatureBlock: (
+    text?: string,
+    preset?: SignaturePresetId,
+    opts?: { mode?: 'text' | 'image' },
+  ) => void
   addDateBlock: (opts?: {
     date?: string
     format?: DateFormat
@@ -292,6 +341,8 @@ type EditorState = {
   setRendering: (v: boolean) => void
   setError: (e: string | null) => void
   replaceDocument: (doc: WriterDocument) => void
+  resetBlockToTemplateOrigin: (blockId: string, mode: 'position' | 'style' | 'all') => void
+  resetSelectedBlocksToTemplateOrigin: (mode: 'position' | 'style' | 'all') => void
   markUnsaved: () => void
   setSaveStatus: (status: SaveStatus) => void
   setShowShortcutsHelp: (v: boolean) => void
@@ -379,6 +430,56 @@ function patchSelectedBlocks(
   return doc
 }
 
+function idsForBlockAction(s: EditorState, blockId: string): string[] {
+  return s.selectedBlockIds.includes(blockId) ? s.selectedBlockIds : [blockId]
+}
+
+function reorderSelectedLayers(
+  doc: WriterDocument,
+  ids: string[],
+  mode: 'forward' | 'front' | 'backward' | 'back',
+): WriterDocument {
+  const selected = new Set(ids)
+  const page = blocksOnPageByZ(doc, doc.activePageId)
+  if (page.length < 2 || !page.some((b) => selected.has(b.id))) return doc
+
+  let ordered = [...page]
+  if (mode === 'front') {
+    ordered = [
+      ...page.filter((b) => !selected.has(b.id)),
+      ...page.filter((b) => selected.has(b.id)),
+    ]
+  } else if (mode === 'back') {
+    ordered = [
+      ...page.filter((b) => selected.has(b.id)),
+      ...page.filter((b) => !selected.has(b.id)),
+    ]
+  } else if (mode === 'forward') {
+    for (let i = ordered.length - 2; i >= 0; i -= 1) {
+      if (selected.has(ordered[i]!.id) && !selected.has(ordered[i + 1]!.id)) {
+        const current = ordered[i]!
+        ordered[i] = ordered[i + 1]!
+        ordered[i + 1] = current
+      }
+    }
+  } else {
+    for (let i = 1; i < ordered.length; i += 1) {
+      if (selected.has(ordered[i]!.id) && !selected.has(ordered[i - 1]!.id)) {
+        const current = ordered[i]!
+        ordered[i] = ordered[i - 1]!
+        ordered[i - 1] = current
+      }
+    }
+  }
+
+  if (ordered.every((b, i) => b.id === page[i]?.id && b.zIndex === i + 1)) return doc
+  const zById = new Map(ordered.map((b, i) => [b.id, i + 1]))
+  return updateBlocksByIds(doc, ordered.map((b) => b.id), (b) => ({
+    ...b,
+    zIndex: zById.get(b.id) ?? b.zIndex,
+  }))
+}
+
 const initialDoc = createDefaultDocument()
 
 export const useEditorStore = create<EditorState>((set, get) => ({
@@ -410,6 +511,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   guidePrefs: defaultGuidePrefs(),
   activeSnapLines: [],
   canvasFullscreen: false,
+  workspaceLayout: 'compose',
+  toolsOpen: true,
+  leftDockOpen: false,
+  rightDockOpen: false,
+  activeTool: 'select',
+  lastNonPresentLayout: 'compose',
+  layoutSuggestion: null,
+  autoSuggestLayouts: true,
+  calligraphyAdvanced: false,
   animation: {
     playing: false,
     speed: 1,
@@ -447,6 +557,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       )
       return pushHistory(s, next)
     }),
+  setTextRole: (role) =>
+    set((s) => {
+      const defaults = textRoleDefaults(role)
+      return pushHistory(
+        s,
+        patchSelectedBlocks(s, (b) =>
+          b.type === 'text'
+            ? { ...b, role, style: { ...b.style, ...defaults } }
+            : b,
+        ),
+      )
+    }),
   setTextDirection: (textDirection) =>
     set((s) => pushHistory(s, patchSelectedBlocks(s, (b) => ({
       ...b,
@@ -464,8 +586,29 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return pushHistory(s, patchSelectedBlocks(s, (b) => ({
         ...b,
         style: { ...b.style, penId, penParamOverrides: {}, inkColor },
-        effects: effectsFromPen(pen),
+        // Pen change does not auto-apply effects — use applyPenEffects().
       })))
+    }),
+  applyPenEffects: () =>
+    set((s) => {
+      return pushHistory(s, patchSelectedBlocks(s, (b) => {
+        const pen = getPenPreset(b.style.penId)
+        return { ...b, effects: effectsFromPen(pen) }
+      }))
+    }),
+  applyCalligraphyPack: (id) =>
+    set((s) => {
+      const available = new Set([
+        ...DISCOVERED_FONTS.map((f) => f.id),
+        ...s.document.customFonts.map((f) => f.id),
+      ])
+      return pushHistory(
+        s,
+        patchSelectedBlocks(s, (b) => {
+          const next = applyCalligraphyPackToBlock(b, id, available)
+          return next
+        }),
+      )
     }),
   setPaperId: (paperId) =>
     set((s) => pushHistory(s, markCustomStyle({ ...s.document, paperId }))),
@@ -486,6 +629,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           ...(partial.inkColor !== undefined && { inkColor: partial.inkColor }),
           ...(partial.opacity !== undefined && { opacity: partial.opacity }),
           ...(partial.arabicMarks !== undefined && { arabicMarks: partial.arabicMarks }),
+          ...(partial.alignment !== undefined && { alignment: partial.alignment }),
         },
       }))
       return pushHistory(s, { ...doc, ...docPatch })
@@ -498,14 +642,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const current =
         s.document.blocks.find((b) => b.id === activeId)?.blockTransform ??
         s.document.blockTransform
-      const next = {
+      const next = clampBlockTransform({
         ...current,
         ...partial,
         xPt: partial.xPt != null ? snap(partial.xPt, snapOn) : current.xPt,
         yPt: partial.yPt != null ? snap(partial.yPt, snapOn) : current.yPt,
-        scale: Math.max(0.5, Math.min(2, partial.scale ?? current.scale)),
-        rotationDeg: Math.max(-45, Math.min(45, partial.rotationDeg ?? current.rotationDeg)),
-      }
+        scale: partial.scale ?? current.scale,
+        rotationDeg: partial.rotationDeg ?? current.rotationDeg,
+        width: partial.width !== undefined ? partial.width : current.width,
+        height: partial.height !== undefined ? partial.height : current.height,
+      })
       const doc = updateBlocksByIds(s.document, [activeId], (b) => ({
         ...b,
         blockTransform: next,
@@ -537,7 +683,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         if (delta.absolute) {
           return {
             ...b,
-            blockTransform: {
+            blockTransform: clampBlockTransform({
               ...orig,
               ...delta.absolute,
               xPt:
@@ -548,27 +694,42 @@ export const useEditorStore = create<EditorState>((set, get) => ({
                 delta.absolute.yPt != null
                   ? snap(delta.absolute.yPt, snapOn)
                   : orig.yPt,
-              scale: Math.max(
-                0.5,
-                Math.min(2, delta.absolute.scale ?? orig.scale),
-              ),
-              rotationDeg: Math.max(
-                -45,
-                Math.min(45, delta.absolute.rotationDeg ?? orig.rotationDeg),
-              ),
-            },
+              scale: delta.absolute.scale ?? orig.scale,
+              rotationDeg: delta.absolute.rotationDeg ?? orig.rotationDeg,
+              width:
+                delta.absolute.width !== undefined
+                  ? delta.absolute.width
+                  : orig.width,
+              height:
+                delta.absolute.height !== undefined
+                  ? delta.absolute.height
+                  : orig.height,
+            }),
           }
         }
         const xPt = snap(orig.xPt + (delta.dx ?? 0), snapOn)
         const yPt = snap(orig.yPt + (delta.dy ?? 0), snapOn)
-        const scale = Math.max(0.5, Math.min(2, orig.scale + (delta.dScale ?? 0)))
-        const rotationDeg = Math.max(
-          -45,
-          Math.min(45, orig.rotationDeg + (delta.dRotation ?? 0)),
-        )
+        const scale = clampBlockScale(orig.scale + (delta.dScale ?? 0))
+        const rotationDeg = orig.rotationDeg + (delta.dRotation ?? 0)
+        let width = orig.width
+        let height = orig.height
+        if (delta.dWidth != null) {
+          width = clampBlockFrameWidth((orig.width ?? MIN_BLOCK_FRAME_WIDTH_PT) + delta.dWidth)
+        }
+        if (delta.dHeight != null) {
+          height = Math.max(16, (orig.height ?? 80) + delta.dHeight)
+        }
         return {
           ...b,
-          blockTransform: { ...orig, xPt, yPt, scale, rotationDeg },
+          blockTransform: clampBlockTransform({
+            ...orig,
+            xPt,
+            yPt,
+            scale,
+            rotationDeg,
+            width,
+            height,
+          }),
         }
       })
       const active = next.blocks.find((b) => b.id === next.activeBlockId)
@@ -738,7 +899,57 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setSafeAreaConfig: (safeArea) =>
     set((s) => ({ guidePrefs: { ...s.guidePrefs, safeArea }, ...writeGuideOverride(s, { safeArea }) })),
   setActiveSnapLines: (activeSnapLines) => set({ activeSnapLines }),
-  setCanvasFullscreen: (canvasFullscreen) => set({ canvasFullscreen }),
+  setWorkspaceLayout: (workspaceLayout) =>
+    set((s) => {
+      const cfg = getLayoutConfig(workspaceLayout)
+      if (workspaceLayout === 'present') {
+        return {
+          workspaceLayout,
+          canvasFullscreen: true,
+          lastNonPresentLayout:
+            s.workspaceLayout !== 'present' ? s.workspaceLayout : s.lastNonPresentLayout,
+          layoutSuggestion: null,
+          activeSection: cfg.defaultSection,
+        }
+      }
+      return {
+        workspaceLayout,
+        canvasFullscreen: false,
+        lastNonPresentLayout: workspaceLayout,
+        layoutSuggestion: null,
+        activeSection: cfg.defaultSection,
+      }
+    }),
+  setToolsOpen: (toolsOpen) => {
+    try {
+      localStorage.setItem('azura:shell:tools-open', String(toolsOpen))
+    } catch {
+      /* ignore */
+    }
+    set({ toolsOpen })
+  },
+  setLeftDockOpen: (leftDockOpen) => set({ leftDockOpen }),
+  setRightDockOpen: (rightDockOpen) => set({ rightDockOpen }),
+  setActiveTool: (activeTool) => set({ activeTool }),
+  setLayoutSuggestion: (layoutSuggestion) => set({ layoutSuggestion }),
+  setAutoSuggestLayouts: (autoSuggestLayouts) => set({ autoSuggestLayouts }),
+  setCalligraphyAdvanced: (calligraphyAdvanced) => set({ calligraphyAdvanced }),
+  setCanvasFullscreen: (canvasFullscreen) =>
+    set((s) => {
+      if (canvasFullscreen) {
+        return {
+          canvasFullscreen: true,
+          workspaceLayout: 'present' as const,
+          lastNonPresentLayout:
+            s.workspaceLayout !== 'present' ? s.workspaceLayout : s.lastNonPresentLayout,
+        }
+      }
+      const restore = s.lastNonPresentLayout || 'compose'
+      return {
+        canvasFullscreen: false,
+        workspaceLayout: restore === 'present' ? 'compose' : restore,
+      }
+    }),
   setAnimation: (partial) =>
     set((s) => ({ animation: { ...s.animation, ...partial } })),
   setDiagnosticsView: (glyphCount, lastRenderMs) => set({ glyphCount, lastRenderMs }),
@@ -885,14 +1096,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       pageOverrides: activePage?.guidesOverrides,
     })
     const now = Date.now()
-    set({
+    const tags = tpl.tags ?? []
+    const suggestCalligraphy =
+      tags.includes('poetry') ||
+      templateId.includes('poem') ||
+      templateId.includes('quote') ||
+      templateId.includes('calligraphy')
+    set((s) => ({
       document: doc,
       session: sessionFromDocument(doc),
       past: [],
       future: [],
       selectedBlock: true,
       selectedBlockIds: [doc.activeBlockId],
-      selectionTarget: 'block',
+      selectionTarget: 'block' as const,
       saveStatus: { status: 'saved', lastSuccessfulSaveAt: now } satisfies SaveStatus,
       lastSavedAt: now,
       showTemplatePicker: false,
@@ -904,7 +1121,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       showThirds: guidePrefs.showThirds,
       snapToGrid: guidePrefs.snapToGrid,
       fileSession: { handle: null, suggestedName: 'Untitled.wrdoc' },
-    })
+      workspaceLayout: suggestCalligraphy ? 'calligraphy' : 'compose',
+      lastNonPresentLayout: suggestCalligraphy ? 'calligraphy' : 'compose',
+      layoutSuggestion:
+        s.autoSuggestLayouts && !suggestCalligraphy ? null : null,
+      canvasFullscreen: false,
+    }))
   },
   saveCurrentAsTemplate: (name, description, category) =>
     set((s) => {
@@ -923,7 +1145,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         text: '',
         style: activeBlock ? { ...activeBlock.style } : styleFromDocument(s.document),
         writingMotion: cloneMotion(activeBlock?.writingMotion ?? s.document.writingMotion),
-        effects: cloneEffects(activeBlock?.effects ?? s.document.effects),
+        // New page text starts without effects (F-01).
+        effects: [],
         blockTransform: { xPt: 0, yPt: 0, scale: 1, rotationDeg: -2 },
         writer,
       })
@@ -992,6 +1215,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => ({ ...pushHistory(s, movePage(s.document, pageId, -1)) })),
   movePageDown: (pageId) =>
     set((s) => ({ ...pushHistory(s, movePage(s.document, pageId, 1)) })),
+  reorderPages: (orderedIds) =>
+    set((s) => {
+      const next = reorderPagesInDoc(s.document, orderedIds)
+      if (next === s.document) return s
+      return pushHistory(s, next)
+    }),
   renamePage: (pageId, name) =>
     set((s) => ({ ...pushHistory(s, renamePageInDoc(s.document, pageId, name)) })),
   setPageLocked: (pageId, locked) =>
@@ -1047,20 +1276,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((s) => {
       if (isPageLocked(s.document)) return s
       const pageBlocks = s.document.blocks.filter((b) => b.pageId === s.document.activePageId)
-      const activeBlock =
-        s.document.blocks.find((b) => b.id === s.document.activeBlockId) ?? s.document.blocks[0]
-      const style = activeBlock ? { ...activeBlock.style } : styleFromDocument(s.document)
+      const style = styleFromBookDefaults(s.document)
       const defaultText = style.textDirection === 'rtl' ? 'نص جديد' : 'New text'
+      const frameWidth = defaultBlockFrameWidth({
+        pageSize: s.document.pageSize,
+        orientation: s.document.orientation,
+        customPage: s.document.customPage,
+        margins: s.document.layout.margins,
+      })
       const block = createDefaultTextBlock(s.document.activePageId, {
         text: defaultText,
         style,
-        writingMotion: cloneMotion(activeBlock?.writingMotion ?? s.document.writingMotion),
-        effects: cloneEffects(activeBlock?.effects ?? s.document.effects),
+        writingMotion: createNeutralWritingMotion(),
+        // New text does not inherit effects or style from the selection.
+        effects: [],
         blockTransform: {
-          xPt: 24,
-          yPt: 80 + pageBlocks.length * 36,
+          xPt: (s.document.layout.margins.left as number) || 24,
+          yPt: (s.document.layout.margins.top as number) + pageBlocks.length * 36,
           scale: 1,
-          rotationDeg: activeBlock?.blockTransform.rotationDeg ?? -2,
+          rotationDeg: -2,
+          width: frameWidth,
         },
         writer: defaultWriterName(s.document),
       })
@@ -1076,22 +1311,41 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         activeSection: 'text',
       }
     }),
-  addSignatureBlock: (text = 'Signature', preset = 'natural') =>
+  addSignatureBlock: (text = 'Signature', preset = 'simple', opts) =>
     set((s) => {
       if (isPageLocked(s.document)) return s
-      const block = createSignatureBlock(s.document.activePageId, text, preset, undefined, {
-        writer: defaultWriterName(s.document),
-        pageSize: s.document.pageSize,
-        orientation: s.document.orientation,
-        margins: s.document.layout.margins,
-      })
+      const mode = opts?.mode ?? 'text'
+      const block = createSignatureBlock(
+        s.document.activePageId,
+        mode === 'image' ? '' : text,
+        preset,
+        undefined,
+        {
+          writer: defaultWriterName(s.document),
+          pageSize: s.document.pageSize,
+          orientation: s.document.orientation,
+          margins: s.document.layout.margins,
+        },
+      )
+      const stamped =
+        mode === 'image'
+          ? {
+              ...block,
+              templateSlot: block.templateSlot ?? 'signature-image',
+              blockTransform: {
+                ...block.blockTransform,
+                width: block.blockTransform.width ?? 160,
+                height: block.blockTransform.height ?? 64,
+              },
+            }
+          : block
       const next = projectBlockOntoDocument(
-        { ...s.document, blocks: [...s.document.blocks, block] },
-        block,
+        { ...s.document, blocks: [...s.document.blocks, stamped] },
+        stamped,
       )
       return {
         ...pushHistory(s, next),
-        selectedBlockIds: [block.id],
+        selectedBlockIds: [stamped.id],
         selectedBlock: true,
         selectionTarget: 'block' as const,
       }
@@ -1099,13 +1353,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   addDateBlock: (opts) =>
     set((s) => {
       if (isPageLocked(s.document)) return s
-      const activeBlock =
-        s.document.blocks.find((b) => b.id === s.document.activeBlockId) ?? s.document.blocks[0]
+      const bookStyle = styleFromBookDefaults(s.document)
       const block = createDateBlock(s.document.activePageId, {
         ...opts,
         style: {
-          ...(activeBlock ? activeBlock.style : styleFromDocument(s.document)),
-          fontId: 'aref-ruqaa',
+          fontId: bookStyle.fontId,
+          penId: bookStyle.penId,
           fontSize: pt(16),
           textDirection: 'ltr',
         },
@@ -1610,55 +1863,27 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   bringForward: () =>
     set((s) => {
-      const id = s.document.activeBlockId
-      const page = blocksOnPage(s.document)
-      const idx = page.findIndex((b) => b.id === id)
-      if (idx < 0 || idx >= page.length - 1) return s
-      const a = page[idx]!
-      const b = page[idx + 1]!
-      const next = updateBlocksByIds(s.document, [a.id, b.id], (blk) => {
-        if (blk.id === a.id) return { ...blk, zIndex: b.zIndex }
-        if (blk.id === b.id) return { ...blk, zIndex: a.zIndex }
-        return blk
-      })
+      const next = reorderSelectedLayers(s.document, targetIds(s), 'forward')
+      if (next === s.document) return s
       return pushHistory(s, next)
     }),
   bringToFront: () =>
     set((s) => {
-      const maxZ = Math.max(0, ...blocksOnPage(s.document).map((b) => b.zIndex))
-      return pushHistory(
-        s,
-        updateBlocksByIds(s.document, [s.document.activeBlockId], (b) => ({
-          ...b,
-          zIndex: maxZ + 1,
-        })),
-      )
+      const next = reorderSelectedLayers(s.document, targetIds(s), 'front')
+      if (next === s.document) return s
+      return pushHistory(s, next)
     }),
   sendBackward: () =>
     set((s) => {
-      const id = s.document.activeBlockId
-      const page = blocksOnPage(s.document)
-      const idx = page.findIndex((b) => b.id === id)
-      if (idx <= 0) return s
-      const a = page[idx]!
-      const b = page[idx - 1]!
-      const next = updateBlocksByIds(s.document, [a.id, b.id], (blk) => {
-        if (blk.id === a.id) return { ...blk, zIndex: b.zIndex }
-        if (blk.id === b.id) return { ...blk, zIndex: a.zIndex }
-        return blk
-      })
+      const next = reorderSelectedLayers(s.document, targetIds(s), 'backward')
+      if (next === s.document) return s
       return pushHistory(s, next)
     }),
   sendToBack: () =>
     set((s) => {
-      const minZ = Math.min(0, ...blocksOnPage(s.document).map((b) => b.zIndex))
-      return pushHistory(
-        s,
-        updateBlocksByIds(s.document, [s.document.activeBlockId], (b) => ({
-          ...b,
-          zIndex: minZ - 1,
-        })),
-      )
+      const next = reorderSelectedLayers(s.document, targetIds(s), 'back')
+      if (next === s.document) return s
+      return pushHistory(s, next)
     }),
   nudgeSelected: (dx, dy) =>
     set((s) => {
@@ -1687,11 +1912,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
   setBlockLocked: (blockId, locked) =>
     set((s) =>
-      pushHistory(s, updateBlocksByIds(s.document, [blockId], (b) => ({ ...b, locked }))),
+      pushHistory(s, updateBlocksByIds(s.document, idsForBlockAction(s, blockId), (b) => ({ ...b, locked }))),
     ),
   setBlockVisible: (blockId, visible) =>
     set((s) =>
-      pushHistory(s, updateBlocksByIds(s.document, [blockId], (b) => ({ ...b, visible }))),
+      pushHistory(s, updateBlocksByIds(s.document, idsForBlockAction(s, blockId), (b) => ({ ...b, visible }))),
     ),
   setBlockWriter: (blockId, writer) =>
     set((s) =>
@@ -1907,6 +2132,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       snapToGrid: guidePrefs.snapToGrid,
     })
   },
+  resetBlockToTemplateOrigin: (blockId, mode) =>
+    set((s) => {
+      const next = resetBlockToTemplateOriginInDoc(s.document, blockId, mode)
+      if (next === s.document) return s
+      return pushHistory(s, next)
+    }),
+  resetSelectedBlocksToTemplateOrigin: (mode) =>
+    set((s) => {
+      const ids = targetIds(s)
+      const next = ids.reduce(
+        (doc, id) => resetBlockToTemplateOriginInDoc(doc, id, mode),
+        s.document,
+      )
+      if (next === s.document) return s
+      return pushHistory(s, next)
+    }),
   importCsvPages: (rows: CsvNormalizedRow[]) =>
     set((s) => {
       const next = importCsvIntoDocument(s.document, rows)

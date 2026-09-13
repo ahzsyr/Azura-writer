@@ -1,0 +1,195 @@
+{
+  "id": "layout-title-body",
+  "name": "Title And Body",
+  "description": "Title and body zones with an empty image signature slot.",
+  "category": "blank",
+  "tags": ["layout"],
+  "thumbnailColor": "#f8f7f3",
+  "book": {
+    "title": "Title And Body",
+    "pageSize": "A4",
+    "orientation": "portrait",
+    "fontId": "amiri",
+    "penId": "fountain",
+    "paperId": "blank"
+  },
+  "pages": [
+    {
+      "id": "tpl-page-1",
+      "name": "Page 1"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "tpl-title",
+      "type": "text",
+      "role": "quote",
+      "templateSlot": "TitleBox",
+      "pageId": "tpl-page-1",
+      "text": "عنوان المستند",
+      "blockTransform": {
+        "xPt": 64,
+        "yPt": 72,
+        "scale": 1,
+        "rotationDeg": 0,
+        "width": 467.28,
+        "height": 96
+      },
+      "style": {
+        "fontId": "aref-ruqaa",
+        "fontSize": 32,
+        "penId": "calligraphy",
+        "penParamOverrides": {},
+        "inkColor": "#111827",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.5,
+        "penPressure": 0.84,
+        "textDirection": "rtl",
+        "alignment": "center",
+        "writingAngleDeg": 0,
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
+      },
+      "writingMotion": {
+        "preset": "calligraphic",
+        "enabled": true,
+        "amount": 0.24,
+        "baselineDrift": 0.06,
+        "rotationVariation": 0.04,
+        "scaleVariation": 0.02,
+        "spacingVariation": 0.05,
+        "pressureVariation": 0.14,
+        "frequency": 0.9,
+        "seed": 31
+      },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 2
+    },
+    {
+      "id": "tpl-body",
+      "type": "text",
+      "role": "paragraph",
+      "templateSlot": "BodyBox",
+      "pageId": "tpl-page-1",
+      "text": "اكتب هنا الفقرة الرئيسية. هذا القالب يعطي مساحة واضحة للعنوان ثم منطقة واسعة للنص مع خانة توقيع بالصورة في الأسفل.",
+      "blockTransform": {
+        "xPt": 64,
+        "yPt": 190,
+        "scale": 1,
+        "rotationDeg": -1,
+        "width": 467.28,
+        "height": 390
+      },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 18,
+        "penId": "fountain",
+        "penParamOverrides": {},
+        "inkColor": "#1a3a6b",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.65,
+        "penPressure": 0.74,
+        "textDirection": "rtl",
+        "alignment": "start",
+        "writingAngleDeg": -1,
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
+      },
+      "writingMotion": {
+        "preset": "natural",
+        "enabled": true,
+        "amount": 0.22,
+        "baselineDrift": 0.08,
+        "rotationVariation": 0.05,
+        "scaleVariation": 0.03,
+        "spacingVariation": 0.06,
+        "pressureVariation": 0.15,
+        "frequency": 1.1,
+        "seed": 73
+      },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 0
+    },
+    {
+      "id": "tpl-signature-image",
+      "type": "signature",
+      "templateSlot": "signature-image",
+      "pageId": "tpl-page-1",
+      "text": "",
+      "imageUrl": null,
+      "imageMime": null,
+      "imageNaturalWidth": null,
+      "imageNaturalHeight": null,
+      "imageWidthPt": 180,
+      "blockTransform": {
+        "xPt": 350,
+        "yPt": 700,
+        "scale": 1,
+        "rotationDeg": 0,
+        "width": 180,
+        "height": 70
+      },
+      "style": {
+        "fontId": "aref-ruqaa",
+        "fontSize": 26,
+        "penId": "calligraphy",
+        "penParamOverrides": {},
+        "inkColor": "#1f2937",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.5,
+        "penPressure": 0.78,
+        "textDirection": "rtl",
+        "alignment": "center",
+        "writingAngleDeg": -3,
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
+      },
+      "writingMotion": {
+        "preset": "none",
+        "enabled": false,
+        "amount": 0,
+        "baselineDrift": 0,
+        "rotationVariation": 0,
+        "scaleVariation": 0,
+        "spacingVariation": 0,
+        "pressureVariation": 0,
+        "frequency": 1,
+        "seed": 12
+      },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 1
+    }
+  ],
+  "layout": {
+    "fontSize": 18,
+    "letterSpacing": 0,
+    "lineSpacing": 1.65,
+    "margins": {
+      "top": 64,
+      "right": 64,
+      "bottom": 64,
+      "left": 64
+    }
+  }
+}

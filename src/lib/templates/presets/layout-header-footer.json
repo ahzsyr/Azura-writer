@@ -1,0 +1,191 @@
+{
+  "id": "layout-header-footer",
+  "name": "Header And Footer",
+  "description": "Arabic header, body, and footer zones for letters and documents.",
+  "category": "letter",
+  "tags": ["layout", "header-footer"],
+  "thumbnailColor": "#f3f0ea",
+  "book": {
+    "title": "Header And Footer",
+    "pageSize": "A4",
+    "orientation": "portrait",
+    "fontId": "amiri",
+    "penId": "fountain",
+    "paperId": "blank"
+  },
+  "pages": [
+    {
+      "id": "tpl-page-1",
+      "name": "Page 1"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "tpl-header",
+      "type": "text",
+      "role": "paragraph",
+      "templateSlot": "HeaderBox",
+      "pageId": "tpl-page-1",
+      "text": "عنوان الرأس — اسم الجهة أو الموضوع",
+      "blockTransform": {
+        "xPt": 48,
+        "yPt": 48,
+        "scale": 1,
+        "rotationDeg": 0,
+        "width": 499.28,
+        "height": 56
+      },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 18,
+        "penId": "fountain",
+        "penParamOverrides": {},
+        "inkColor": "#1f2937",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.4,
+        "penPressure": 0.6,
+        "textDirection": "rtl",
+        "alignment": "start",
+        "writingAngleDeg": 0,
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
+      },
+      "writingMotion": {
+        "preset": "neat",
+        "enabled": true,
+        "amount": 0.14,
+        "baselineDrift": 0.03,
+        "rotationVariation": 0.02,
+        "scaleVariation": 0.01,
+        "spacingVariation": 0.03,
+        "pressureVariation": 0.06,
+        "frequency": 0.6,
+        "seed": 11
+      },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 0
+    },
+    {
+      "id": "tpl-body",
+      "type": "text",
+      "role": "paragraph",
+      "templateSlot": "BodyBox",
+      "pageId": "tpl-page-1",
+      "text": "اكتب نص المستند هنا.\nيمكن إضافة فقرات متعددة في منطقة المحتوى.",
+      "blockTransform": {
+        "xPt": 48,
+        "yPt": 144,
+        "scale": 1,
+        "rotationDeg": -1,
+        "width": 499.28,
+        "height": 480
+      },
+      "style": {
+        "fontId": "amiri",
+        "fontSize": 17,
+        "penId": "fountain",
+        "penParamOverrides": {},
+        "inkColor": "#1f2937",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.65,
+        "penPressure": 0.7,
+        "textDirection": "rtl",
+        "alignment": "start",
+        "writingAngleDeg": -1,
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
+      },
+      "writingMotion": {
+        "preset": "natural",
+        "enabled": true,
+        "amount": 0.35,
+        "baselineDrift": 0.15,
+        "rotationVariation": 0.08,
+        "scaleVariation": 0.04,
+        "spacingVariation": 0.08,
+        "pressureVariation": 0.2,
+        "frequency": 1,
+        "seed": 22
+      },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 1
+    },
+    {
+      "id": "tpl-footer",
+      "type": "text",
+      "role": "paragraph",
+      "templateSlot": "FooterBox",
+      "pageId": "tpl-page-1",
+      "text": "تذييل الصفحة — رقم أو ملاحظة قصيرة",
+      "blockTransform": {
+        "xPt": 48,
+        "yPt": 745.89,
+        "scale": 1,
+        "rotationDeg": 0,
+        "width": 499.28,
+        "height": 48
+      },
+      "style": {
+        "fontId": "cairo",
+        "fontSize": 12,
+        "penId": "gel",
+        "penParamOverrides": {},
+        "inkColor": "#57534e",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.3,
+        "penPressure": 0.5,
+        "textDirection": "rtl",
+        "alignment": "center",
+        "writingAngleDeg": 0,
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
+      },
+      "writingMotion": {
+        "preset": "neat",
+        "enabled": true,
+        "amount": 0.1,
+        "baselineDrift": 0.02,
+        "rotationVariation": 0.01,
+        "scaleVariation": 0.01,
+        "spacingVariation": 0.02,
+        "pressureVariation": 0.05,
+        "frequency": 0.5,
+        "seed": 33
+      },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 2
+    }
+  ],
+  "layout": {
+    "fontSize": 17,
+    "letterSpacing": 0,
+    "lineSpacing": 1.65,
+    "margins": {
+      "top": 48,
+      "right": 48,
+      "bottom": 48,
+      "left": 48
+    }
+  }
+}

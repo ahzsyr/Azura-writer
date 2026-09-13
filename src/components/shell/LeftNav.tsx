@@ -3,11 +3,20 @@
 import { cn } from '@/lib/utils'
 import { useEditorStore } from '@/hooks/useEditorStore'
 import { NAV_GROUPS } from '@/components/shell/navGroups'
+import { orderedNavGroups } from '@/lib/workspace/layoutConfig'
+import type { NavSection } from '@/hooks/slices/types'
 
-/** Vertical icon rail — kept for mobile tool drawer */
-export function LeftNav({ className }: { className?: string }) {
+/** Vertical icon rail — mobile tool drawer / Present peek */
+export function LeftNav({
+  className,
+  sectionOrder,
+}: {
+  className?: string
+  sectionOrder?: NavSection[]
+}) {
   const active = useEditorStore((s) => s.activeSection)
   const setActive = useEditorStore((s) => s.setActiveSection)
+  const groups = sectionOrder?.length ? orderedNavGroups(sectionOrder) : NAV_GROUPS
 
   return (
     <nav
@@ -16,7 +25,7 @@ export function LeftNav({ className }: { className?: string }) {
         className,
       )}
     >
-      {NAV_GROUPS.map((group) => (
+      {groups.map((group) => (
         <div key={group.label} className="px-1 sm:px-1.5">
           <div className="mb-1 px-1 text-[8px] sm:text-[9px] font-semibold uppercase tracking-[0.12em] ui-muted">
             {group.label}

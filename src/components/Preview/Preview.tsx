@@ -17,6 +17,7 @@ import { VisualEditorOverlay } from '@/components/Preview/VisualEditorOverlay'
 import { GuideLayer } from '@/components/Preview/GuideLayer'
 import { RulerStrip } from '@/components/Preview/RulerStrip'
 import {
+  applyIntroOutroPauses,
   applyReveal,
   buildRevealSchedule,
   collectGlyphs,
@@ -25,11 +26,15 @@ import {
 } from '@/lib/animation/writingReveal'
 
 const RULER_SIZE = 20
+/** Match ExportDialog defaults so preview scrubber and export share pause semantics. */
+const PREVIEW_PAUSE_BEFORE_MS = 1000
+const PREVIEW_PAUSE_AFTER_MS = 1000
 
 export function Preview() {
   const svgMarkup = useEditorStore((s) => s.svgMarkup)
   const paperMarkup = useEditorStore((s) => s.paperMarkup)
   const svgDefsMarkup = useEditorStore((s) => s.svgDefsMarkup)
+  const editingBlockId = useEditorStore((s) => s.editingBlockId)
   const inkLayers = useEditorStore((s) => s.inkLayers)
   const isRendering = useEditorStore((s) => s.isRendering)
   const error = useEditorStore((s) => s.error)
@@ -39,6 +44,9 @@ export function Preview() {
   const setSelectedBlock = useEditorStore((s) => s.setSelectedBlock)
   const setCanvasFocused = useEditorStore((s) => s.setCanvasFocused)
   const addBlock = useEditorStore((s) => s.addBlock)
+  const setActiveSection = useEditorStore((s) => s.setActiveSection)
+  const addSignatureBlock = useEditorStore((s) => s.addSignatureBlock)
+  const addDateBlock = useEditorStore((s) => s.addDateBlock)
   const zoom = useEditorStore((s) => s.zoom)
   const setZoom = useEditorStore((s) => s.setZoom)
   const showRulers = useEditorStore((s) => s.showRulers)
@@ -185,6 +193,11 @@ export function Preview() {
         seed: motionSeedRef.current,
         glyphs: glyphRevealMeta(glyphs, dir),
       })
+      schedule = applyIntroOutroPauses(
+        schedule,
+        PREVIEW_PAUSE_BEFORE_MS,
+        PREVIEW_PAUSE_AFTER_MS,
+      )
     }
 
     const tick = (now: number) => {
@@ -217,11 +230,11 @@ export function Preview() {
       if (now - lastProgressPush > 120) {
         lastProgressPush = now
         setAnimation({
-          progress: Math.min(1, nextCount / Math.max(1, total)),
+          progress: Math.min(1, elapsed / Math.max(1, schedule!.durationMs)),
         })
       }
 
-      if (nextCount >= total - 1e-6) {
+      if (elapsed >= schedule!.durationMs) {
         setAnimation({ playing: false, progress: 1 })
         applyHostReveal(Infinity, false)
         return
@@ -269,13 +282,17 @@ export function Preview() {
             <Plus className="h-3.5 w-3.5" />
           </Button>
           <input
-            type="range"
+            type="number"
             min={0.35}
             max={1.6}
             step={0.05}
-            value={zoom}
-            onChange={(e) => setZoom(Number(e.target.value))}
-            className="w-20 accent-stone-800"
+            value={Number(zoom.toFixed(2))}
+            onChange={(e) => {
+              const v = Number(e.target.value)
+              if (!Number.isFinite(v)) return
+              setZoom(Math.min(1.6, Math.max(0.35, v)))
+            }}
+            className="h-7 w-14 rounded border border-stone-300 bg-white px-1 text-right text-[11px] tabular-nums"
             aria-label="Zoom"
           />
           {!canvasFullscreen && (
@@ -477,6 +494,8 @@ export function Preview() {
                                 <div
                                   key={layer.blockId}
                                   className="absolute overflow-visible"
+                                  data-block-id={layer.blockId}
+                                  data-z-index={layer.zIndex}
                                   style={{
                                     left: bounds.x,
                                     top: bounds.y,
@@ -484,6 +503,9 @@ export function Preview() {
                                     height: Math.max(16, bounds.height),
                                     transform: groupTransformCss(bt, bounds),
                                     transformOrigin: '0 0',
+                                    opacity: editingBlockId === layer.blockId ? 0 : 1,
+                                    pointerEvents: 'none',
+                                    zIndex: layer.zIndex,
                                   }}
                                 >
                                   <svg
@@ -522,22 +544,69 @@ export function Preview() {
                     />
                     {/* Empty-page guidance */}
                     {!isRendering && glyphCount === 0 && (
-                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4 select-none">
-                        <div className="rounded-xl border border-dashed border-stone-300 bg-white/80 px-8 py-6 text-center shadow-sm backdrop-blur-sm">
+                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4 select-none p-6">
+                        <div className="rounded-xl border border-dashed border-stone-300 bg-white/85 px-8 py-6 text-center shadow-sm backdrop-blur-sm">
                           <p className="text-sm font-medium text-stone-500">This page is empty</p>
                           <p className="mt-1 text-xs text-stone-400">
-                            Click <strong>+ Text Box</strong> in the toolbar to start writing,
+                            Start with the page size and paper you want, then add a block.
                           </p>
-                          <p className="text-xs text-stone-400">
-                            or{' '}
+                          <div className="pointer-events-auto mt-3 flex flex-wrap justify-center gap-2">
                             <button
                               type="button"
-                              className="pointer-events-auto underline text-stone-600 hover:text-stone-900 transition-colors"
-                              onClick={() => setShowTemplatePicker(true)}
+                              className="rounded-md border border-stone-800 bg-stone-800 px-2.5 py-1.5 text-xs text-white hover:bg-stone-700"
+                              onClick={() => setActiveSection('book')}
                             >
-                              choose a template
+                              Page size
                             </button>
-                          </p>
+                            <button
+                              type="button"
+                              className="rounded-md border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-700 hover:bg-stone-50"
+                              onClick={() => setActiveSection('paper')}
+                            >
+                              Paper
+                            </button>
+                          </div>
+                          <div className="pointer-events-auto mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            <button
+                              type="button"
+                              className="rounded-md border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-700 hover:bg-stone-50"
+                              onClick={addBlock}
+                            >
+                              Add text
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-700 hover:bg-stone-50"
+                              onClick={() => addSignatureBlock('Signature', 'simple', { mode: 'text' })}
+                            >
+                              Text signature
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-700 hover:bg-stone-50"
+                              onClick={() => {
+                                void import('@/lib/signature/addImageSignatureWithPicker').then(
+                                  ({ addImageSignatureWithPicker }) => addImageSignatureWithPicker(),
+                                )
+                              }}
+                            >
+                              Image signature
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md border border-stone-300 bg-white px-2.5 py-1.5 text-xs text-stone-700 hover:bg-stone-50"
+                              onClick={() => addDateBlock()}
+                            >
+                              Date
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            className="pointer-events-auto mt-3 text-xs text-stone-600 underline transition-colors hover:text-stone-900"
+                            onClick={() => setShowTemplatePicker(true)}
+                          >
+                            Choose a template
+                          </button>
                         </div>
                       </div>
                     )}

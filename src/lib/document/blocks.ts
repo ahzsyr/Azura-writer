@@ -3,11 +3,10 @@
  * This module owns normalizeArabicMarks, createDefaultArabicMarks, and the clone utilities.
  */
 import { color, opacity, pt, type PageSizeName } from '@/lib/units'
-import { createDefaultWritingMotion } from '@/lib/motion/presets'
-import { effectsFromPen } from '@/lib/effects/docEffects'
+import { applyMotionPreset, createDefaultWritingMotion } from '@/lib/motion/presets'
 import type { DocEffectStep } from '@/lib/effects/docEffects'
-import { getPenPreset } from '@/lib/pens/registry'
 import { placementForRole } from './placement'
+import { clampBlockTransform, defaultBlockFrameWidth } from './transform'
 import type {
   ArabicMarksStyle,
   BlockTransform,
@@ -16,6 +15,7 @@ import type {
   LayoutSettings,
   Orientation,
   SignatureImageMime,
+  TextBlockRole,
   TextBlockStyle,
   WriterBlock,
   WriterDateBlock,
@@ -109,6 +109,57 @@ export function createTextBlockStyle(partial?: Partial<TextBlockStyle>): TextBlo
   }
 }
 
+/** Flat handwriting motion — new elements start without realism styling. */
+export function createNeutralWritingMotion(seed = 42): WritingMotionConfig {
+  return applyMotionPreset('none', seed)
+}
+
+/** Seed block style from book.defaults only (never from another block). */
+export function styleFromBookDefaults(doc: WriterDocument): TextBlockStyle {
+  return createTextBlockStyle({
+    fontId: doc.book.defaults.fontId,
+    penId: doc.book.defaults.penId,
+  })
+}
+
+export function textRoleDefaults(role: TextBlockRole): Partial<TextBlockStyle> {
+  switch (role) {
+    case 'quote':
+      return {
+        fontId: 'aref-ruqaa',
+        fontSize: pt(28),
+        lineSpacing: 1.7,
+        alignment: 'center',
+        textDirection: 'rtl',
+      }
+    case 'poem':
+      return {
+        fontId: 'amiri',
+        fontSize: pt(22),
+        lineSpacing: 2,
+        alignment: 'center',
+        textDirection: 'rtl',
+      }
+    case 'verse':
+      return {
+        fontId: 'scheherazade',
+        fontSize: pt(26),
+        lineSpacing: 2.1,
+        alignment: 'center',
+        textDirection: 'rtl',
+      }
+    case 'paragraph':
+    default:
+      return {
+        fontId: 'amiri',
+        fontSize: pt(18),
+        lineSpacing: 1.6,
+        alignment: 'start',
+        textDirection: 'rtl',
+      }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Document ↔ block style bridges
 // (Used by engine adapter documentForBlock + legacy activateBlock / syncActiveBlock)
@@ -148,6 +199,7 @@ export function applyStyleToDocument(doc: WriterDocument, style: TextBlockStyle)
       inkColor: style.inkColor,
       opacity: style.opacity,
       arabicMarks: normalizeArabicMarks(style.arabicMarks),
+      alignment: style.alignment ?? 'start',
     },
   }
 }
@@ -261,24 +313,45 @@ export function signatureImageSize(block: WriterSignatureBlock): {
 
 export function createDefaultTextBlock(
   pageId: string,
-  overrides?: Omit<Partial<WriterTextBlock>, 'style'> & { style?: Partial<TextBlockStyle> },
+  overrides?: Omit<Partial<WriterTextBlock>, 'style'> & {
+    style?: Partial<TextBlockStyle>
+    /** When set, used to seed frame width if overrides.blockTransform.width is omitted. */
+    pageFrame?: {
+      pageSize: PageSizeName
+      orientation: Orientation
+      margins: LayoutSettings['margins']
+      customPage?: { widthPt: number; heightPt: number }
+    }
+  },
 ): WriterTextBlock {
-  const pen = getPenPreset(overrides?.style?.penId ?? 'fountain')
+  const role = overrides?.role
   const style = createTextBlockStyle({
+    ...(role ? textRoleDefaults(role) : {}),
     ...overrides?.style,
     penParamOverrides: overrides?.style?.penParamOverrides ?? {},
   })
+  let blockTransform: BlockTransform =
+    overrides?.blockTransform ?? { xPt: 0, yPt: 0, scale: 1, rotationDeg: -2 }
+  if (blockTransform.width == null && overrides?.pageFrame) {
+    blockTransform = {
+      ...blockTransform,
+      width: defaultBlockFrameWidth(overrides.pageFrame),
+    }
+  }
+  blockTransform = clampBlockTransform(blockTransform)
   return {
     id: overrides?.id ?? createId('block'),
     type: 'text',
+    role,
     pageId,
     text: overrides?.text ?? 'New text',
-    blockTransform: overrides?.blockTransform ?? { xPt: 0, yPt: 0, scale: 1, rotationDeg: -2 },
+    blockTransform,
     style,
     writingMotion: overrides?.writingMotion
       ? cloneMotion(overrides.writingMotion)
-      : createDefaultWritingMotion(),
-    effects: overrides?.effects ? cloneEffects(overrides.effects) : effectsFromPen(pen),
+      : createNeutralWritingMotion(),
+    // New elements start with no effects — users opt in via Effects panel / Apply pen effects.
+    effects: overrides?.effects ? cloneEffects(overrides.effects) : [],
     locked: overrides?.locked ?? false,
     visible: overrides?.visible ?? true,
     zIndex: overrides?.zIndex ?? 0,
@@ -298,31 +371,31 @@ export function signaturePresetStyle(
       return {
         style: { fontId: 'amiri', fontSize: pt(28), penId: 'fountain', inkColor: color('#111827'), penPressure: 0.7, textDirection: 'ltr' },
         motion: { ...motion, preset: 'neat', amount: 0.2 },
-        effects: effectsFromPen(getPenPreset('fountain')),
+        effects: [],
       }
     case 'elegant':
       return {
         style: { fontId: 'aref-ruqaa', fontSize: pt(32), penId: 'calligraphy', inkColor: color('#1a3a6b'), penPressure: 0.8, textDirection: 'ltr' },
         motion: { ...motion, preset: 'calligraphic', amount: 0.35 },
-        effects: effectsFromPen(getPenPreset('calligraphy')),
+        effects: [],
       }
     case 'fast':
       return {
         style: { fontId: 'cairo', fontSize: pt(26), penId: 'gel', inkColor: color('#1a1a1a'), penPressure: 0.55, textDirection: 'ltr' },
         motion: { ...motion, preset: 'fast', amount: 0.5 },
-        effects: effectsFromPen(getPenPreset('gel')),
+        effects: [],
       }
     case 'calligraphic':
       return {
         style: { fontId: 'aref-ruqaa', fontSize: pt(36), penId: 'calligraphy', inkColor: color('#0f172a'), penPressure: 0.85, textDirection: 'ltr' },
         motion: { ...motion, preset: 'calligraphic', amount: 0.45 },
-        effects: effectsFromPen(getPenPreset('calligraphy')),
+        effects: [],
       }
     case 'simple':
       return {
         style: { fontId: 'noto-naskh', fontSize: pt(24), penId: 'ballpointBlue', inkColor: color('#1e3a8a'), penPressure: 0.5, textDirection: 'ltr' },
         motion: { ...motion, preset: 'none', enabled: false, amount: 0 },
-        effects: effectsFromPen(getPenPreset('ballpointBlue')),
+        effects: [],
       }
     case 'natural':
     case 'custom':
@@ -330,7 +403,7 @@ export function signaturePresetStyle(
       return {
         style: { fontId: 'amiri', fontSize: pt(32), penId: 'fountain', inkColor: color('#1a3a6b'), penPressure: 0.75, textDirection: 'ltr' },
         motion: { ...motion, preset: 'natural', amount: 0.4 },
-        effects: effectsFromPen(getPenPreset('fountain')),
+        effects: [],
       }
   }
 }
@@ -338,7 +411,7 @@ export function signaturePresetStyle(
 export function createSignatureBlock(
   pageId: string,
   text = 'Signature',
-  preset: SignaturePresetId = 'natural',
+  preset: SignaturePresetId = 'simple',
   placement?: Partial<BlockTransform>,
   opts?: {
     writer?: string
@@ -373,7 +446,8 @@ export function createSignatureBlock(
     },
     style,
     writingMotion: cloneMotion(bundle.motion),
-    effects: cloneEffects(bundle.effects),
+    // Always empty on create — presets must not seed effects.
+    effects: [],
     locked: false,
     visible: true,
     zIndex: 10,
@@ -395,7 +469,6 @@ export function createDateBlock(
     margins?: LayoutSettings['margins']
   },
 ): WriterDateBlock {
-  const pen = getPenPreset('fountain')
   const margins = opts?.margins ?? { top: pt(48), right: pt(48), bottom: pt(48), left: pt(48) }
   const auto = placementForRole('date', {
     pageSize: opts?.pageSize ?? 'A4',
@@ -422,8 +495,8 @@ export function createDateBlock(
       writingAngleDeg: -1,
       ...opts?.style,
     }),
-    writingMotion: createDefaultWritingMotion(),
-    effects: effectsFromPen(pen),
+    writingMotion: createNeutralWritingMotion(),
+    effects: [],
     locked: false,
     visible: true,
     zIndex: 5,
@@ -448,7 +521,6 @@ export function createWriterBlock(
   const writerName = opts?.writerName?.trim() || 'Writer'
   const writerLabel = opts?.writerLabel ?? 'Written by'
   const text = formatWriterLabel(writerName, writerLabel)
-  const pen = getPenPreset(opts?.style?.penId ?? 'fountain')
   const margins = opts?.margins ?? { top: pt(48), right: pt(48), bottom: pt(48), left: pt(48) }
   const auto = placementForRole('writer', {
     pageSize: opts?.pageSize ?? 'A4',
@@ -480,8 +552,8 @@ export function createWriterBlock(
     }),
     writingMotion: opts?.writingMotion
       ? cloneMotion(opts.writingMotion)
-      : { ...createDefaultWritingMotion(), preset: 'neat', amount: 0.15 },
-    effects: opts?.effects ? cloneEffects(opts.effects) : effectsFromPen(pen),
+      : createNeutralWritingMotion(),
+    effects: opts?.effects ? cloneEffects(opts.effects) : [],
     locked: false,
     visible: true,
     zIndex: 8,
@@ -522,6 +594,19 @@ export function cloneBlock(
     zIndex: source.zIndex + (offset ? 1 : 0),
     writer: source.writer,
     groupId: source.groupId ?? null,
+    templateSlot: source.templateSlot,
+    templateOrigin: source.templateOrigin
+      ? {
+          blockTransform: { ...source.templateOrigin.blockTransform },
+          style: { ...source.templateOrigin.style },
+          writingMotion: source.templateOrigin.writingMotion
+            ? cloneMotion(source.templateOrigin.writingMotion)
+            : undefined,
+          effects: source.templateOrigin.effects
+            ? cloneEffects(source.templateOrigin.effects)
+            : undefined,
+        }
+      : undefined,
   }
   if (source.type === 'date') {
     return { ...base, type: 'date', date: source.date, format: source.format, dateSource: source.dateSource }
@@ -541,7 +626,7 @@ export function cloneBlock(
   if (source.type === 'writer') {
     return { ...base, type: 'writer', text: source.text, writerLabel: source.writerLabel }
   }
-  return { ...base, type: 'text', text: source.text }
+  return { ...base, type: 'text', role: source.role, text: source.text }
 }
 
 /** Alias used by plan / UX naming */
@@ -617,7 +702,12 @@ export function migrateThinBlock(
       text: String(raw.text ?? formatWriterLabel(writerName, writerLabel)),
     }
   }
-  return { ...base, type: 'text', text: String(raw.text ?? '') }
+  const roleRaw = raw.role
+  const role: TextBlockRole | undefined =
+    roleRaw === 'paragraph' || roleRaw === 'quote' || roleRaw === 'poem' || roleRaw === 'verse'
+      ? roleRaw
+      : undefined
+  return { ...base, type: 'text', role, text: String(raw.text ?? '') }
 }
 
 // ---------------------------------------------------------------------------

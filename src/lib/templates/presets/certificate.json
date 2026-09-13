@@ -12,14 +12,25 @@
     "penId": "calligraphy",
     "paperId": "blank"
   },
-  "pages": [{ "id": "tpl-page-1", "name": "Certificate" }],
+  "pages": [
+    {
+      "id": "tpl-page-1",
+      "name": "Certificate"
+    }
+  ],
   "blocks": [
     {
       "id": "tpl-heading",
       "type": "text",
       "pageId": "tpl-page-1",
       "text": "Certificate of Achievement",
-      "blockTransform": { "xPt": 0, "yPt": -60, "scale": 1.2, "rotationDeg": 0 },
+      "blockTransform": {
+        "xPt": 48,
+        "yPt": 72,
+        "scale": 1,
+        "rotationDeg": 0,
+        "width": 745.89
+      },
       "style": {
         "fontId": "aref-ruqaa",
         "fontSize": 28,
@@ -33,9 +44,25 @@
         "textDirection": "ltr",
         "alignment": "center",
         "writingAngleDeg": 0,
-        "arabicMarks": { "enabled": false, "color": "#777777", "opacity": 0.6, "inheritEffects": true }
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#777777",
+          "opacity": 0.6,
+          "inheritEffects": true
+        }
       },
-      "writingMotion": { "preset": "calligraphic", "enabled": true, "amount": 0.35, "baselineDrift": 0.1, "rotationVariation": 0.08, "scaleVariation": 0.04, "spacingVariation": 0.08, "pressureVariation": 0.3, "frequency": 1.0, "seed": 55 },
+      "writingMotion": {
+        "preset": "calligraphic",
+        "enabled": true,
+        "amount": 0.35,
+        "baselineDrift": 0.1,
+        "rotationVariation": 0.08,
+        "scaleVariation": 0.04,
+        "spacingVariation": 0.08,
+        "pressureVariation": 0.3,
+        "frequency": 1,
+        "seed": 55
+      },
       "effects": [],
       "locked": false,
       "visible": true,
@@ -46,7 +73,13 @@
       "type": "text",
       "pageId": "tpl-page-1",
       "text": "This certifies that",
-      "blockTransform": { "xPt": 0, "yPt": -10, "scale": 0.85, "rotationDeg": 0 },
+      "blockTransform": {
+        "xPt": 48,
+        "yPt": 160,
+        "scale": 1,
+        "rotationDeg": 0,
+        "width": 745.89
+      },
       "style": {
         "fontId": "amiri",
         "fontSize": 16,
@@ -60,9 +93,25 @@
         "textDirection": "ltr",
         "alignment": "center",
         "writingAngleDeg": 0,
-        "arabicMarks": { "enabled": false, "color": "#777777", "opacity": 0.6, "inheritEffects": true }
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#777777",
+          "opacity": 0.6,
+          "inheritEffects": true
+        }
       },
-      "writingMotion": { "preset": "neat", "enabled": true, "amount": 0.2, "baselineDrift": 0.05, "rotationVariation": 0.05, "scaleVariation": 0.02, "spacingVariation": 0.05, "pressureVariation": 0.1, "frequency": 1.2, "seed": 33 },
+      "writingMotion": {
+        "preset": "neat",
+        "enabled": true,
+        "amount": 0.2,
+        "baselineDrift": 0.05,
+        "rotationVariation": 0.05,
+        "scaleVariation": 0.02,
+        "spacingVariation": 0.05,
+        "pressureVariation": 0.1,
+        "frequency": 1.2,
+        "seed": 33
+      },
       "effects": [],
       "locked": false,
       "visible": true,
@@ -74,7 +123,13 @@
       "pageId": "tpl-page-1",
       "text": "Written by: Writer",
       "writerLabel": "",
-      "blockTransform": { "xPt": 0, "yPt": 30, "scale": 1.1, "rotationDeg": 0 },
+      "blockTransform": {
+        "xPt": 340.95,
+        "yPt": 317.64,
+        "scale": 1,
+        "rotationDeg": 0,
+        "width": 160
+      },
       "style": {
         "fontId": "aref-ruqaa",
         "fontSize": 26,
@@ -88,9 +143,25 @@
         "textDirection": "ltr",
         "alignment": "center",
         "writingAngleDeg": 0,
-        "arabicMarks": { "enabled": false, "color": "#777777", "opacity": 0.6, "inheritEffects": true }
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#777777",
+          "opacity": 0.6,
+          "inheritEffects": true
+        }
       },
-      "writingMotion": { "preset": "calligraphic", "enabled": true, "amount": 0.3, "baselineDrift": 0.1, "rotationVariation": 0.08, "scaleVariation": 0.04, "spacingVariation": 0.08, "pressureVariation": 0.25, "frequency": 1.0, "seed": 22 },
+      "writingMotion": {
+        "preset": "calligraphic",
+        "enabled": true,
+        "amount": 0.3,
+        "baselineDrift": 0.1,
+        "rotationVariation": 0.08,
+        "scaleVariation": 0.04,
+        "spacingVariation": 0.08,
+        "pressureVariation": 0.25,
+        "frequency": 1,
+        "seed": 22
+      },
       "effects": [],
       "locked": false,
       "visible": true,
@@ -106,7 +177,13 @@
       "imageNaturalWidth": null,
       "imageNaturalHeight": null,
       "imageWidthPt": 200,
-      "blockTransform": { "xPt": 60, "yPt": 80, "scale": 0.9, "rotationDeg": -3 },
+      "blockTransform": {
+        "xPt": 460.95,
+        "yPt": 487.28,
+        "scale": 1,
+        "rotationDeg": -3,
+        "width": 160
+      },
       "style": {
         "fontId": "aref-ruqaa",
         "fontSize": 30,
@@ -120,9 +197,25 @@
         "textDirection": "ltr",
         "alignment": "start",
         "writingAngleDeg": -3,
-        "arabicMarks": { "enabled": false, "color": "#777777", "opacity": 0.6, "inheritEffects": true }
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#777777",
+          "opacity": 0.6,
+          "inheritEffects": true
+        }
       },
-      "writingMotion": { "preset": "calligraphic", "enabled": true, "amount": 0.4, "baselineDrift": 0.15, "rotationVariation": 0.12, "scaleVariation": 0.06, "spacingVariation": 0.1, "pressureVariation": 0.35, "frequency": 1.0, "seed": 77 },
+      "writingMotion": {
+        "preset": "calligraphic",
+        "enabled": true,
+        "amount": 0.4,
+        "baselineDrift": 0.15,
+        "rotationVariation": 0.12,
+        "scaleVariation": 0.06,
+        "spacingVariation": 0.1,
+        "pressureVariation": 0.35,
+        "frequency": 1,
+        "seed": 77
+      },
       "effects": [],
       "locked": false,
       "visible": true,
@@ -133,6 +226,11 @@
     "fontSize": 16,
     "letterSpacing": 0.5,
     "lineSpacing": 1.5,
-    "margins": { "top": 80, "right": 100, "bottom": 80, "left": 100 }
+    "margins": {
+      "top": 80,
+      "right": 100,
+      "bottom": 80,
+      "left": 100
+    }
   }
 }

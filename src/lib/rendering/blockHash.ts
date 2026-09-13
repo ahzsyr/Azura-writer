@@ -36,7 +36,9 @@ export function hashBlock(block: WriterBlock, layout: BlockHashLayout): string {
     'imageWidthPt' in block ? block.imageWidthPt : null,
     'imageNaturalWidth' in block ? block.imageNaturalWidth : null,
     'imageNaturalHeight' in block ? block.imageNaturalHeight : null,
-    // blockTransform excluded — applied at ink-group level, patched on fragment cache hit
+    // Frame width/height drive LayoutEngine wrap (v0.2); x/y/scale/rotation stay group-level
+    block.blockTransform.width ?? null,
+    block.blockTransform.height ?? null,
     // Style, motion, effects
     JSON.stringify(block.style),
     JSON.stringify(block.writingMotion),

@@ -65,3 +65,56 @@ export async function loadSignatureImageFile(
     imageWidthPt: DEFAULT_SIGNATURE_IMAGE_WIDTH_PT,
   }
 }
+
+const ACCEPT =
+  'image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg'
+
+/** Open a hidden file picker and load the chosen signature image. */
+export function pickSignatureImageFile(): Promise<LoadedSignatureImage | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = ACCEPT
+    input.style.display = 'none'
+    const cleanup = () => {
+      input.remove()
+    }
+    input.onchange = async () => {
+      const file = input.files?.[0]
+      cleanup()
+      if (!file) {
+        resolve(null)
+        return
+      }
+      try {
+        resolve(await loadSignatureImageFile(file))
+      } catch (err) {
+        console.error(err)
+        window.alert(err instanceof Error ? err.message : 'Could not load signature image')
+        resolve(null)
+      }
+    }
+    // Cancel without change — resolve null on next tick if still mounted
+    input.addEventListener('cancel', () => {
+      cleanup()
+      resolve(null)
+    })
+    document.body.appendChild(input)
+    input.click()
+  })
+}
+
+/** Apply a dropped/selected File onto a signature block via the store updater. */
+export async function applySignatureImageFile(
+  file: File,
+  update: (loaded: LoadedSignatureImage) => void,
+): Promise<boolean> {
+  try {
+    update(await loadSignatureImageFile(file))
+    return true
+  } catch (err) {
+    console.error(err)
+    window.alert(err instanceof Error ? err.message : 'Could not load signature image')
+    return false
+  }
+}

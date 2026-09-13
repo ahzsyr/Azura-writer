@@ -1,0 +1,87 @@
+{
+  "id": "layout-centered-quote",
+  "name": "Centered Quote",
+  "description": "A centered Arabic quote layout with generous breathing room.",
+  "category": "letter",
+  "tags": ["layout", "poetry"],
+  "thumbnailColor": "#f7f0df",
+  "book": {
+    "title": "Centered Quote",
+    "pageSize": "A4",
+    "orientation": "portrait",
+    "fontId": "aref-ruqaa",
+    "penId": "calligraphy",
+    "paperId": "blank"
+  },
+  "pages": [
+    {
+      "id": "tpl-page-1",
+      "name": "Quote"
+    }
+  ],
+  "blocks": [
+    {
+      "id": "tpl-quote",
+      "type": "text",
+      "role": "quote",
+      "templateSlot": "QuoteBox",
+      "pageId": "tpl-page-1",
+      "text": "اكتب هنا اقتباساً عربياً جميلاً\nيبقى في منتصف الصفحة",
+      "blockTransform": {
+        "xPt": 72,
+        "yPt": 250,
+        "scale": 1,
+        "rotationDeg": -1,
+        "width": 451.28,
+        "height": 180
+      },
+      "style": {
+        "fontId": "aref-ruqaa",
+        "fontSize": 30,
+        "penId": "calligraphy",
+        "penParamOverrides": {},
+        "inkColor": "#1f2937",
+        "opacity": 1,
+        "letterSpacing": 0,
+        "lineSpacing": 1.8,
+        "penPressure": 0.82,
+        "textDirection": "rtl",
+        "alignment": "center",
+        "writingAngleDeg": -1,
+        "arabicMarks": {
+          "enabled": false,
+          "color": "#b23a48",
+          "opacity": 0.8,
+          "inheritEffects": true
+        }
+      },
+      "writingMotion": {
+        "preset": "calligraphic",
+        "enabled": true,
+        "amount": 0.28,
+        "baselineDrift": 0.08,
+        "rotationVariation": 0.06,
+        "scaleVariation": 0.03,
+        "spacingVariation": 0.06,
+        "pressureVariation": 0.16,
+        "frequency": 1,
+        "seed": 34
+      },
+      "effects": [],
+      "locked": false,
+      "visible": true,
+      "zIndex": 0
+    }
+  ],
+  "layout": {
+    "fontSize": 30,
+    "letterSpacing": 0,
+    "lineSpacing": 1.8,
+    "margins": {
+      "top": 72,
+      "right": 72,
+      "bottom": 72,
+      "left": 72
+    }
+  }
+}

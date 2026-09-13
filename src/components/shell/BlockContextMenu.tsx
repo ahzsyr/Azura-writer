@@ -1,7 +1,9 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useEditorStore } from '@/hooks/useEditorStore'
+import { isBlockModifiedFromOrigin } from '@/lib/document/template'
 
 type Props = {
   x: number
@@ -11,6 +13,7 @@ type Props = {
 
 export function BlockContextMenu({ x, y, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState({ left: x, top: y })
   const duplicateSelected = useEditorStore((s) => s.duplicateSelected)
   const deleteSelected = useEditorStore((s) => s.deleteSelected)
   const copySelected = useEditorStore((s) => s.copySelected)
@@ -25,30 +28,51 @@ export function BlockContextMenu({ x, y, onClose }: Props) {
   const sendToBack = useEditorStore((s) => s.sendToBack)
   const setBlockLocked = useEditorStore((s) => s.setBlockLocked)
   const setBlockVisible = useEditorStore((s) => s.setBlockVisible)
+  const resetSelectedBlocksToTemplateOrigin = useEditorStore(
+    (s) => s.resetSelectedBlocksToTemplateOrigin,
+  )
   const enterContentEdit = useEditorStore((s) => s.enterContentEdit)
   const doc = useEditorStore((s) => s.document)
   const selectedBlockIds = useEditorStore((s) => s.selectedBlockIds)
 
   const primaryId = selectedBlockIds[0] ?? doc.activeBlockId
   const primary = doc.blocks.find((b) => b.id === primaryId)
-  const locked = Boolean(primary?.locked)
-  const hidden = primary?.visible === false
+  const selectedBlocks = doc.blocks.filter((b) => selectedBlockIds.includes(b.id))
+  const actionBlocks = selectedBlocks.length ? selectedBlocks : primary ? [primary] : []
+  const locked = actionBlocks.length > 0 && actionBlocks.every((b) => b.locked)
+  const hidden = actionBlocks.length > 0 && actionBlocks.every((b) => b.visible === false)
+  const hasTemplateBlocks = actionBlocks.some((b) => b.templateOrigin)
+  const hasModifiedTemplateBlocks = actionBlocks.some(isBlockModifiedFromOrigin)
   const canGroup = selectedBlockIds.length >= 2
   const canUngroup = selectedBlockIds.some((id) =>
     Boolean(doc.blocks.find((b) => b.id === id)?.groupId),
   )
 
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const pad = 8
+    const rect = el.getBoundingClientRect()
+    const left = Math.min(Math.max(pad, x), window.innerWidth - rect.width - pad)
+    const top = Math.min(Math.max(pad, y), window.innerHeight - rect.height - pad)
+    setPos({ left, top })
+  }, [x, y])
+
   useEffect(() => {
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose()
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
-    window.addEventListener('mousedown', onDown)
+    // Listen after the opening contextmenu gesture settles.
+    const id = window.setTimeout(() => {
+      window.addEventListener('pointerdown', onDown, true)
+    }, 0)
     window.addEventListener('keydown', onKey)
     return () => {
-      window.removeEventListener('mousedown', onDown)
+      window.clearTimeout(id)
+      window.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('keydown', onKey)
     }
   }, [onClose])
@@ -99,16 +123,35 @@ export function BlockContextMenu({ x, y, onClose }: Props) {
       },
     },
   )
+  if (hasTemplateBlocks) {
+    items.push(
+      {
+        label: hasModifiedTemplateBlocks ? 'Template: modified' : 'Template: original',
+        action: onClose,
+      },
+      {
+        label: 'Reset template position',
+        action: () => run(() => resetSelectedBlocksToTemplateOrigin('position')),
+      },
+      {
+        label: 'Reset template style',
+        action: () => run(() => resetSelectedBlocksToTemplateOrigin('style')),
+      },
+      {
+        label: 'Reset template all',
+        action: () => run(() => resetSelectedBlocksToTemplateOrigin('all')),
+      },
+    )
+  }
 
-  const left = Math.min(x, typeof window !== 'undefined' ? window.innerWidth - 180 : x)
-  const top = Math.min(y, typeof window !== 'undefined' ? window.innerHeight - 380 : y)
-
-  return (
+  const menu = (
     <div
       ref={ref}
-      className="fixed z-[90] min-w-[160px] rounded-md border ui-border ui-chrome py-1 shadow-lg"
-      style={{ left, top }}
+      className="pointer-events-auto fixed z-[200] min-w-[160px] rounded-md border ui-border ui-chrome py-1 shadow-lg"
+      style={{ left: pos.left, top: pos.top }}
       role="menu"
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={(e) => e.stopPropagation()}
     >
       {items.map((item) => (
         <button
@@ -118,11 +161,18 @@ export function BlockContextMenu({ x, y, onClose }: Props) {
           className={`block w-full px-3 py-1.5 text-left text-xs hover:bg-[var(--panel-muted)] ${
             item.danger ? 'text-red-700' : ''
           }`}
-          onClick={item.action}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            item.action()
+          }}
         >
           {item.label}
         </button>
       ))}
     </div>
   )
+
+  if (typeof document === 'undefined') return null
+  return createPortal(menu, document.body)
 }

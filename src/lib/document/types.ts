@@ -59,6 +59,11 @@ export type LayoutSettings = {
   penPressure: number
   /** 0..1 — drives writingSpeed effect */
   writingSpeed: number
+  /**
+   * @deprecated v4 projection from block.style.alignment (engine adapter only).
+   * Not serialized in .wrdoc — use block.style.alignment.
+   */
+  alignment?: 'start' | 'center' | 'end'
 }
 
 /** Handwriting block transform on the page (paper stays fixed). */
@@ -98,6 +103,8 @@ export type DateFormat =
 
 export type BlockType = 'text' | 'signature' | 'date' | 'writer'
 
+export type TextBlockRole = 'paragraph' | 'quote' | 'poem' | 'verse'
+
 type WriterBlockBase = {
   id: string
   pageId: string
@@ -105,6 +112,15 @@ type WriterBlockBase = {
   style: TextBlockStyle
   writingMotion: WritingMotionConfig
   effects: DocEffectStep[]
+  /** Stable template slot name, if this block was stamped from a template preset. */
+  templateSlot?: string
+  /** Original template geometry/style snapshot for modified badges and resets. */
+  templateOrigin?: {
+    blockTransform: BlockTransform
+    style: Partial<TextBlockStyle>
+    writingMotion?: WritingMotionConfig
+    effects?: DocEffectStep[]
+  }
   locked?: boolean
   visible?: boolean
   zIndex: number
@@ -116,6 +132,7 @@ type WriterBlockBase = {
 
 export type WriterTextBlock = WriterBlockBase & {
   type: 'text'
+  role?: TextBlockRole
   text: string
 }
 

@@ -8,7 +8,140 @@ export type FontAsset = {
   label: string
   url: string
   file?: string
+  category?: FontCategory
+  license?: string
+  licenseUrl?: string
+  previewText?: string
 }
+
+export type FontCategory =
+  | 'Naskh'
+  | 'Kufi'
+  | 'Ruqaa'
+  | 'Handwriting'
+  | 'Sans'
+  | 'Serif'
+  | 'Display'
+  | 'Other'
+
+export type FontMetadata = Pick<
+  FontAsset,
+  'category' | 'license' | 'licenseUrl' | 'previewText'
+>
+
+const OFL_URL = 'https://openfontlicense.org'
+const DEFAULT_PREVIEW = 'بِسْمِ اللهِ الرَّحْمٰنِ الرَّحِيم'
+
+export const FONT_FILE_METADATA: Record<string, FontMetadata> = {
+  amiri: {
+    category: 'Naskh',
+    license: 'SIL Open Font License 1.1',
+    licenseUrl: OFL_URL,
+    previewText: 'الخط الأميري للكتابة العربية',
+  },
+  'aref-ruqaa': {
+    category: 'Ruqaa',
+    license: 'SIL Open Font License 1.1',
+    licenseUrl: OFL_URL,
+    previewText: 'رقعة عربية بخط واضح',
+  },
+  cairo: {
+    category: 'Sans',
+    license: 'SIL Open Font License 1.1',
+    licenseUrl: OFL_URL,
+    previewText: 'نص عربي للمعاينة',
+  },
+  lateef: {
+    category: 'Naskh',
+    license: 'SIL Open Font License 1.1',
+    licenseUrl: OFL_URL,
+    previewText: 'كتابة عربية ناعمة',
+  },
+  'lemon-brush': {
+    category: 'Handwriting',
+    license: 'Unknown',
+    previewText: 'تجربة خط يدوي',
+  },
+  'lemon-brush-texture': {
+    category: 'Handwriting',
+    license: 'Unknown',
+    previewText: 'تجربة خط يدوي',
+  },
+  katibeh: {
+    category: 'Display',
+    license: 'SIL Open Font License 1.1',
+    licenseUrl: OFL_URL,
+    previewText: 'خط كتيبة للعرض العربي',
+  },
+  mirza: {
+    category: 'Display',
+    license: 'SIL Open Font License 1.1',
+    licenseUrl: OFL_URL,
+    previewText: 'ميرزا للخط العربي المزخرف',
+  },
+  molhim: {
+    category: 'Handwriting',
+    license: 'Unknown',
+    previewText: 'ملهم للكتابة اليدوية',
+  },
+  'noto-kufi': {
+    category: 'Kufi',
+    license: 'SIL Open Font License 1.1',
+    licenseUrl: OFL_URL,
+    previewText: 'كوفي عربي هندسي',
+  },
+  'noto-naskh': {
+    category: 'Naskh',
+    license: 'SIL Open Font License 1.1',
+    licenseUrl: OFL_URL,
+    previewText: 'نسخ عربي واضح',
+  },
+  'playpen-sans-arabic': {
+    category: 'Handwriting',
+    license: 'SIL Open Font License 1.1',
+    licenseUrl: OFL_URL,
+    previewText: 'خط عفوي للكتابة',
+  },
+  'reem-kufi': {
+    category: 'Kufi',
+    license: 'SIL Open Font License 1.1',
+    licenseUrl: OFL_URL,
+    previewText: 'ريم كوفي عربي',
+  },
+  scheherazade: {
+    category: 'Naskh',
+    license: 'SIL Open Font License 1.1',
+    licenseUrl: OFL_URL,
+    previewText: 'شهرزاد للقراءة العربية',
+  },
+  tajawal: {
+    category: 'Sans',
+    license: 'SIL Open Font License 1.1',
+    licenseUrl: OFL_URL,
+    previewText: 'تجوال في الحروف العربية',
+  },
+}
+
+export const FONT_LICENSES: Record<string, Pick<FontMetadata, 'license' | 'licenseUrl'>> =
+  Object.fromEntries(
+    Object.entries(FONT_FILE_METADATA).map(([id, meta]) => {
+      const license: Pick<FontMetadata, 'license' | 'licenseUrl'> = {}
+      if (meta.license !== undefined) license.license = meta.license
+      if (meta.licenseUrl !== undefined) license.licenseUrl = meta.licenseUrl
+      return [id, license]
+    }),
+  )
+
+export const FONT_CATEGORIES: FontCategory[] = [
+  'Handwriting',
+  'Naskh',
+  'Kufi',
+  'Ruqaa',
+  'Sans',
+  'Serif',
+  'Display',
+  'Other',
+]
 
 const LABEL_OVERRIDES: Record<string, string> = {
   Amiri: 'Amiri',
@@ -25,6 +158,10 @@ const LABEL_OVERRIDES: Record<string, string> = {
   TajawalRegular: 'Tajawal',
   ReemKufi: 'Reem Kufi',
   ReemKufiRegular: 'Reem Kufi',
+  Katibeh: 'Katibeh',
+  KatibehRegular: 'Katibeh',
+  Mirza: 'Mirza',
+  MirzaRegular: 'Mirza',
   ScheherazadeNew: 'Scheherazade',
   ScheherazadeNewRegular: 'Scheherazade',
   Lateef: 'Lateef',
@@ -41,6 +178,8 @@ const ID_OVERRIDES: Record<string, string> = {
   ArefRuqaa: 'aref-ruqaa',
   ReemKufi: 'reem-kufi',
   PlaypenSansArabic: 'playpen-sans-arabic',
+  Katibeh: 'katibeh',
+  Mirza: 'mirza',
 }
 
 function stripWeightSuffix(base: string): string {
@@ -80,13 +219,25 @@ export function fontAssetFromFilename(filename: string): FontAsset {
     LABEL_OVERRIDES[base.replace(/[^a-zA-Z0-9]/g, '')] ||
     toTitleWords(base) ||
     base
+  const id = fontIdFromFilename(filename)
+  const meta = FONT_FILE_METADATA[id] ?? { category: 'Other' as const, previewText: DEFAULT_PREVIEW }
   return {
-    id: fontIdFromFilename(filename),
+    id,
     family: label,
     label,
     url: `/fonts/${filename}`,
     file: filename,
+    ...meta,
   }
+}
+
+export function groupFontsByCategory<T extends Pick<FontAsset, 'category'>>(
+  fonts: T[],
+): Array<{ category: FontCategory; fonts: T[] }> {
+  return FONT_CATEGORIES.map((category) => ({
+    category,
+    fonts: fonts.filter((font) => (font.category ?? 'Other') === category),
+  })).filter((group) => group.fonts.length > 0)
 }
 
 export function fontsFromFilenames(filenames: string[]): FontAsset[] {

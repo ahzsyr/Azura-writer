@@ -8,8 +8,15 @@ import { getTemplateThumbnailSvg } from '@/lib/templates/thumbnails'
 import type { DocumentTemplate } from '@/lib/document/template'
 import { Button } from '@/components/ui/button'
 import { FileText, Trash2, X } from 'lucide-react'
+import { openDocumentFromDisk } from '@/components/shell/FileMenu'
 
 type Tab = 'builtin' | 'user'
+
+const TAG_LABELS: Record<string, string> = {
+  layout: 'Layout',
+  poetry: 'Poetry',
+  'formal-close': 'Formal close',
+}
 
 const CATEGORY_LABELS: Record<string, string> = {
   blank: 'Blank',
@@ -83,6 +90,7 @@ export function TemplatePickerModal() {
 
   const [tab, setTab] = useState<Tab>('builtin')
   const [userTemplates, setUserTemplates] = useState<DocumentTemplate[]>([])
+  const [selectedTag, setSelectedTag] = useState<string | null>(null)
 
   useEffect(() => {
     if (open) {
@@ -91,6 +99,13 @@ export function TemplatePickerModal() {
   }, [open])
 
   if (!open) return null
+
+  const tagOptions = Array.from(
+    new Set(BUILT_IN_TEMPLATES.flatMap((tpl) => tpl.tags ?? [])),
+  )
+  const builtInTemplates = selectedTag
+    ? BUILT_IN_TEMPLATES.filter((tpl) => tpl.tags?.includes(selectedTag))
+    : BUILT_IN_TEMPLATES
 
   function handleSelect(id: string) {
     newDocumentFromTemplate(id)
@@ -102,9 +117,8 @@ export function TemplatePickerModal() {
   }
 
   function handleOpenFile() {
-    const input = document.querySelector<HTMLInputElement>('[data-azura-file-open]')
-    input?.click()
     setOpen(false)
+    void openDocumentFromDisk()
   }
 
   function handleDeleteUser(id: string) {
@@ -166,11 +180,42 @@ export function TemplatePickerModal() {
         {/* Template grid */}
         <div className="flex-1 overflow-y-auto p-5">
           {tab === 'builtin' && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {BUILT_IN_TEMPLATES.map((tpl) => (
-                <TemplateCard key={tpl.id} tpl={tpl} onSelect={() => handleSelect(tpl.id)} />
-              ))}
-            </div>
+            <>
+              {tagOptions.length > 0 && (
+                <div className="mb-4 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    className={`rounded-full border px-2.5 py-1 text-xs ${
+                      selectedTag === null
+                        ? 'border-stone-800 bg-stone-800 text-white'
+                        : 'ui-border bg-white ui-muted hover:text-[var(--fg)]'
+                    }`}
+                    onClick={() => setSelectedTag(null)}
+                  >
+                    All
+                  </button>
+                  {tagOptions.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      className={`rounded-full border px-2.5 py-1 text-xs ${
+                        selectedTag === tag
+                          ? 'border-stone-800 bg-stone-800 text-white'
+                          : 'ui-border bg-white ui-muted hover:text-[var(--fg)]'
+                      }`}
+                      onClick={() => setSelectedTag(tag)}
+                    >
+                      {TAG_LABELS[tag] ?? tag}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {builtInTemplates.map((tpl) => (
+                  <TemplateCard key={tpl.id} tpl={tpl} onSelect={() => handleSelect(tpl.id)} />
+                ))}
+              </div>
+            </>
           )}
           {tab === 'user' && (
             userTemplates.length === 0 ? (

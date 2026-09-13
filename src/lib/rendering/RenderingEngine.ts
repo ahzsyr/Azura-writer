@@ -236,7 +236,7 @@ async function buildBlockInk(
   }
   const steps = blockDoc.effects?.length
     ? effectsToSteps(blockDoc.effects)
-    : pen.effects
+    : []
   const fxCtx: RenderContext = {
     ...blockCtx,
     document: {
@@ -390,7 +390,7 @@ function pushInkGroupFromBuild(
 function buildImageSignatureGroup(
   block: WriterSignatureBlock & { imageUrl: string },
   prefix: string,
-  docEffects: WriterDocument['effects'],
+  _docEffects: WriterDocument['effects'],
   penId: string,
 ): {
   group: SceneInkGroup
@@ -401,9 +401,7 @@ function buildImageSignatureGroup(
   const pen = getPenPreset(block.style.penId || penId)
   const steps = block.effects?.length
     ? effectsToSteps(block.effects)
-    : docEffects?.length
-      ? effectsToSteps(docEffects)
-      : pen.effects
+    : []
   const { filters, filterIds } = buildImageSignatureFilters(steps, prefix)
   const baseOp = Number(block.style.opacity ?? 1)
   const imgOpacity = imageOpacityFromEffects(baseOp, steps)

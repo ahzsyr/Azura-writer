@@ -17,6 +17,12 @@ const CATEGORY_OPTIONS: Array<{ value: TemplateCategory; label: string }> = [
   { value: 'custom', label: 'Custom' },
 ]
 
+const TAG_LABELS: Record<string, string> = {
+  layout: 'Layout',
+  poetry: 'Poetry',
+  'formal-close': 'Formal close',
+}
+
 function MiniCard({
   tpl,
   onSelect,
@@ -71,6 +77,7 @@ export function TemplatesPanel() {
   const [saveName, setSaveName] = useState('')
   const [saveDescription, setSaveDescription] = useState('')
   const [saveCategory, setSaveCategory] = useState<TemplateCategory>('custom')
+  const [selectedTag, setSelectedTag] = useState<string | null>(null)
 
   useEffect(() => {
     setUserTemplates(listUserTemplates())
@@ -95,6 +102,13 @@ export function TemplatesPanel() {
     refreshUserTemplates()
   }
 
+  const tagOptions = Array.from(
+    new Set(BUILT_IN_TEMPLATES.flatMap((tpl) => tpl.tags ?? [])),
+  )
+  const builtInTemplates = selectedTag
+    ? BUILT_IN_TEMPLATES.filter((tpl) => tpl.tags?.includes(selectedTag))
+    : BUILT_IN_TEMPLATES
+
   return (
     <div className="space-y-4 pb-4">
       <div className="flex items-center justify-between">
@@ -113,7 +127,36 @@ export function TemplatesPanel() {
       {/* Built-in templates */}
       <div className="space-y-1.5">
         <p className="text-[10px] uppercase tracking-[0.1em] ui-muted font-medium">Built-in</p>
-        {BUILT_IN_TEMPLATES.map((tpl) => (
+        {tagOptions.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            <button
+              type="button"
+              className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                selectedTag === null
+                  ? 'border-stone-800 bg-stone-800 text-white'
+                  : 'ui-border bg-white ui-muted hover:text-[var(--fg)]'
+              }`}
+              onClick={() => setSelectedTag(null)}
+            >
+              All
+            </button>
+            {tagOptions.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                  selectedTag === tag
+                    ? 'border-stone-800 bg-stone-800 text-white'
+                    : 'ui-border bg-white ui-muted hover:text-[var(--fg)]'
+                }`}
+                onClick={() => setSelectedTag(tag)}
+              >
+                {TAG_LABELS[tag] ?? tag}
+              </button>
+            ))}
+          </div>
+        )}
+        {builtInTemplates.map((tpl) => (
           <MiniCard
             key={tpl.id}
             tpl={tpl}
